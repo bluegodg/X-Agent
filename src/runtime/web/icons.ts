@@ -1,0 +1,56 @@
+/** Small, local line icons. No remote icon or font dependency. */
+export const iconPaths: Record<string, string[]> = {
+  'agent-codex': ['m12 2 8 4.6v10.8L12 22l-8-4.6V6.6Z', 'm8 9 3.4 3L8 15', 'M13.5 15.2H17'],
+  'agent-claude': ['M12 3v4.7m0 8.6V21M3 12h4.7m8.6 0H21', 'm5.6 5.6 3.5 3.5m5.8 5.8 3.5 3.5m0-12.8-3.5 3.5m-5.8 5.8-3.5 3.5', 'm8.2 3.7 2 4.7m3.6 7.2 2 4.7m4.5-12.1-4.7 2m-7.2 3.6-4.7 2', 'm15.4 3.1-1.7 4.5M10.3 16.4l-1.7 4.5m12.3-5.5-4.5-1.7M7.6 10.3 3.1 8.6'],
+  'agent-dsh': ['M2.1 11.8c2.3.8 3.7.9 5.1-.9 2.4-3 6.1-4.3 10.7-2.2l2-1.4-.6 3.1 2.5.2-2.5 1.9c-.8 4.8-4.6 6.9-8.9 6-4-.8-6.5-3.1-8.3-6.7Z', 'M11.4 13.1c.3 1.3 1.3 2.3 2.7 2.6', 'M16.4 10.8h.2'],
+  'agent-pi': ['M3 7.5h18', 'M8 7.5v6c0 2.8-1 4.1-3 5', 'M16 7.5v8.7c0 1.6.9 2.4 2.3 2.4.9 0 1.7-.3 2.4-.9'],
+  conversation: ['M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2 1.4-5.2A8.5 8.5 0 1 1 21 11.5Z', 'M7 10h9', 'M7 13.5h6'],
+  activity: ['M2 12h4l3-7 5 14 3-7h5'],
+  copy: ['M8 8h12v13H8z', 'M15 8V3H3v13h5'],
+  bell: ['M5 16c1.3-1.5 2-3 2-7a5 5 0 0 1 10 0c0 4 .7 5.5 2 7v1H5z', 'M10 20a2.4 2.4 0 0 0 4 0'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  work: ['M5 7h14v13H5z', 'M9 7V4h6v3', 'M5 12h14', 'M10 12v2h4v-2'],
+  memory: [
+    'M8 5a3 3 0 0 1 4-2 3 3 0 0 1 4 2 4 4 0 0 1 3 6 4 4 0 0 1-2 7 3 3 0 0 1-5 3 3 3 0 0 1-5-3 4 4 0 0 1-2-7 4 4 0 0 1 3-6',
+    'M12 3v18',
+    'M8 8h4',
+    'M12 15h4',
+  ],
+  contacts: [
+    'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+    'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+    'M17 4a4 4 0 0 1 0 7',
+    'M22 20v-2a4 4 0 0 0-3-4',
+  ],
+  records: ['M5 4h14v17H5z', 'M9 2v4', 'M15 2v4', 'M8 11h8', 'M8 15h6'],
+  search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16', 'm17 17 4 4'],
+  arrow: ['M12 19V5', 'm6 11 6-6 6 6'],
+  chevron: ['m9 5 7 7-7 7'],
+  close: ['m6 6 12 12', 'm18 6-12 12'],
+  refresh: ['M20 7v5h-5', 'M4 17v-5h5', 'M6 7a7 7 0 0 1 12-1l2 3', 'M18 17a7 7 0 0 1-12 1l-2-3'],
+  inbox: ['m4 4-2 11v5h20v-5L20 4Z', 'M2 15h6l2 3h4l2-3h6'],
+  panel: ['M3 4h18v16H3z', 'M15 4v16'],
+  menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  logout: ['M9 4H4v16h5', 'M9 12h12', 'm17 8 4 4-4 4'],
+  check: ['m5 12 4 4L19 6'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'M12 7v5l3 2'],
+  file: ['M14 2H5v20h14V7Z', 'M14 2v6h5', 'M8 13h8', 'M8 17h6'],
+  download: ['M12 3v12', 'm7 10 5 5 5-5', 'M4 16v5h16v-5'],
+  device: ['M3 4h18v13H3z', 'M8 21h8', 'M12 17v4'],
+  shield: ['M12 2 3 6v6c0 5 9 10 9 10s9-5 9-10V6Z', 'm8 12 3 3 5-6'],
+  settings: ['M4 7h6m4 0h6M4 17h10m4 0h2', 'M10 5h4v4h-4zM14 15h4v4h-4z'],
+  folder: ['M3 7V5h6l2 2h10v12H3V7z'],
+  spark: ['m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4Z'],
+  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+  stop: ['M6 6h12v12H6z'],
+  play: ['m8 4 12 8-12 8Z'],
+  link: [
+    'm10 14 4-4',
+    'M8 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0',
+    'M16 8l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0',
+  ],
+};
+
+export function icon(name: string, className = ''): string {
+  return `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(iconPaths[name] ?? iconPaths.work).map((d) => `<path d="${d}"/>`).join('')}</svg>`;
+}

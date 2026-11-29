@@ -1,0 +1,14 @@
+{
+  "profiles": {
+    "default": {
+      "id": "default",
+      "revision": "1",
+      "dshHome": "./private-dsh-home",
+      "profile": "sdk",
+      "patchPaths": [],
+      "skillPaths": [],
+      "pluginPaths": [],
+      "initializeTimeoutMs": 60000
+    }
+  }
+}

@@ -1,0 +1,24 @@
+# 旧 Host 镜像的历史记录。当前部署使用仓库根 Dockerfile；本地旧原型沙箱使用 pnpm dev:legacy。
+FROM node:24.13.0-bookworm-slim AS build
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY tsconfig.json AGENT-ICON-NOTICES.txt ./
+COPY src ./src
+COPY scripts ./scripts
+COPY tests ./tests
+RUN pnpm build
+
+FROM node:24.13.0-bookworm-slim
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY LICENSE AGENT-ICON-NOTICES.txt ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+RUN mkdir -p /state /workspace/inbox /workspace/output && chown -R node:node /state /workspace
+USER node
+ENV X_AGENT_HOST=0.0.0.0 X_AGENT_DATA_DIR=/state X_AGENT_READ_ROOT=/workspace/inbox X_AGENT_WRITE_ROOT=/workspace/output
+EXPOSE 4310
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:4310/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+CMD ["node", "dist/src/host/main.js"]

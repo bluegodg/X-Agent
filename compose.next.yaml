@@ -1,0 +1,4 @@
+# Existing deployments may still use this filename.
+name: x-agent-next
+include:
+  - compose.yaml

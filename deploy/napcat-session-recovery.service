@@ -1,0 +1,16 @@
+[Unit]
+Description=Check the assistant QQ login and recover it when necessary
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/x-agent/napcat-session-recovery.env
+ExecStart=/usr/bin/python3 -I /usr/local/lib/x-agent/napcat-session-recovery.py --account ${QQ_ACCOUNT} --unit ${NAPCAT_UNIT} --data-dir ${NAPCAT_DATA} --state-dir /var/lib/xagent-napcat-recovery --notifier /usr/local/lib/x-agent/napcat-notify-feishu.py
+StateDirectory=xagent-napcat-recovery
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=90s

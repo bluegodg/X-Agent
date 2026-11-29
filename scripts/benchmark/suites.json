@@ -1,0 +1,292 @@
+{
+  "version": "1.4.0",
+  "createdFor": "X-Agent v0.2.1, program contracts and user outcomes, 2026-11-22",
+  "rules": [
+    "One attempt per scenario on a source-pinned implementation; retain failures.",
+    "Natural user bodies must not contain steer/followup scheduling instructions.",
+    "Directed capability probes and deterministic fixtures are labelled separately from autonomous end-to-end behaviour.",
+    "Read actual replies, input receipts, native history and the exact reply-bound downloadable artifacts.",
+    "Do not contact the personal Host, personal Core, real IM accounts or unrelated devices.",
+    "Grade each case on observable outcome, program contract and target-path coverage separately. Unselected, unobserved, blocked and verified failures are distinct.",
+    "Judge required effects, their recipients and causal order. Allow equivalent read paths. Preserve historical evidence, raw suite status and verification hashes."
+  ],
+  "suites": [
+    {
+      "id": "regression",
+      "kind": "deterministic-regression",
+      "entry": "node_modules/vitest/vitest.mjs",
+      "args": ["run", "--reporter=json", "--outputFile={runDir}/regression.json"],
+      "criteria": [
+        "All current regression tests pass; report exact assertions separately from live scenarios."
+      ]
+    },
+    {
+      "id": "typecheck",
+      "kind": "static",
+      "entry": "node_modules/typescript/bin/tsc",
+      "args": ["-p", "tsconfig.json", "--noEmit"],
+      "criteria": ["TypeScript exits zero on the current source and benchmark scripts."]
+    },
+    {
+      "id": "build",
+      "kind": "static",
+      "entry": "node_modules/typescript/bin/tsc",
+      "args": ["-p", "tsconfig.json"],
+      "criteria": ["Build exits zero before compiled-entry verification."]
+    },
+    {
+      "id": "entry",
+      "kind": "real-process-controlled",
+      "entry": "scripts/kernel-entry-smoke.ts",
+      "args": [],
+      "criteria": [
+        "dev and compiled start expose v0.2.1 health.",
+        "A second Host with the same identity is rejected while the first remains healthy.",
+        "The archived legacy entry cannot silently take ownership."
+      ]
+    },
+    {
+      "id": "router-pi",
+      "kind": "real-router-real-pi-directed",
+      "entry": "scripts/kernel-worker-simplification-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Material question is delivered, answered and closed; continuation keeps its Session.",
+        "An invalid business report is corrected in the same native turn without adding signoff tools.",
+        "A nonblocking question permits actual draft work.",
+        "Real HTTP evidence over the inline snapshot budget does not stall work.",
+        "Actual Router/Worker memory v1-to-v2 use is logged without soft-update Session retirement.",
+        "A misrouted input is handed back and reassigned without an unrelated new Task."
+      ]
+    },
+    {
+      "id": "natural-delivery",
+      "kind": "real-router-real-pi-natural",
+      "entry": "scripts/kernel-natural-delivery-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Busy correction reaches the native Session in its actual chosen mode.",
+        "Additional requested deliverables are all delivered; timing choice is recorded, never presumed.",
+        "Mixed additions do not erase the earlier unfinished deliverable.",
+        "Sequential messages provide a comparable idle baseline.",
+        "Each reply has its own delivery identity and actual downloadable artifact when requested."
+      ]
+    },
+    {
+      "id": "reference",
+      "kind": "real-router-real-pi-explicit-reference",
+      "entry": "scripts/kernel-natural-reference-smoke.ts",
+      "args": [],
+      "criteria": [
+        "An explicitly registered factual reference informs the original answer.",
+        "A different request quoted as reference is not executed or counted as work.",
+        "The same assignment and actual native input receipts are verified."
+      ]
+    },
+    {
+      "id": "routing-matrix",
+      "kind": "real-router-real-pi-mixed",
+      "entry": "scripts/kernel-rich-routing-smoke.ts",
+      "args": ["base"],
+      "criteria": [
+        "Closely related followups retain responsibility.",
+        "Unrelated work in the same Thread can be returned and reassigned.",
+        "Error evidence supports continued diagnostic work.",
+        "Mixed messages retain relevant work and transfer the independent remainder.",
+        "Authenticated cross-source messages with a valid Task reference converge.",
+        "Cancelled Task subscriptions do not absorb new work or automatically resume cancellation."
+      ]
+    },
+    {
+      "id": "explicit-reassignment",
+      "kind": "real-router-real-pi-directed",
+      "entry": "scripts/kernel-rich-routing-smoke.ts",
+      "args": ["explicit-reassignment"],
+      "criteria": [
+        "Whole and partial handback reach the existing responsible Task.",
+        "For whole handback, verify the original Task returned this input and the intended existing Task handled it and delivered the corresponding reply. The original Task may be idle.",
+        "No repeated return loop or duplicate new Task is accepted as success."
+      ]
+    },
+    {
+      "id": "historical-pi",
+      "kind": "real-router-real-pi-mixed",
+      "entry": "scripts/kernel-historical-pi-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Greeting followed by location question completes naturally without repeating the greeting as an acceptance condition.",
+        "Cancelled subscriptions route fresh input back to the Router.",
+        "Explicit whole-message handback preserves responsibility and delivery.",
+        "A mixed partial handback retains and transfers the correct portions."
+      ]
+    },
+    {
+      "id": "pi-native",
+      "kind": "real-pi-controlled-routing",
+      "entry": "scripts/kernel-native-worker-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Pi actually reads the configured Skill and runs its supplied script.",
+        "An actual local MCP tool returns a newly generated marker.",
+        "Output content and canonical artifact match actual workspace files."
+      ]
+    },
+    {
+      "id": "pi-extension",
+      "kind": "real-pi-controlled-routing",
+      "entry": "scripts/kernel-worker-lifecycle-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Explicitly enabled managed Job and independent Pi child Session execute.",
+        "Result presentation through real tools or async input satisfies the same result once.",
+        "Parent completion does not precede required subwork; final artifact integrates actual markers."
+      ]
+    },
+    {
+      "id": "dsh-native",
+      "kind": "real-dsh-controlled-routing",
+      "entry": "scripts/kernel-dsh-smoke.ts",
+      "args": [],
+      "criteria": [
+        "The pinned official DSH SDK runs a native Session with real read/shell operations.",
+        "Natural final reply, actual file and canonical output are consistent."
+      ]
+    },
+    {
+      "id": "dsh-lifecycle",
+      "kind": "real-dsh-controlled-routing",
+      "entry": "scripts/kernel-dsh-lifecycle-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Native DSH background Job and child Session progress to real terminal states.",
+        "Actual outputs are consumed, no duplicate Pi managed-work tools are substituted.",
+        "Parent Task does not finish early and its final file contains both markers."
+      ]
+    },
+    {
+      "id": "nodes",
+      "kind": "real-pi-independent-processes-controlled-routing",
+      "entry": "scripts/kernel-nodes-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Host Loop reads device-only material through remote tools.",
+        "A complete edge Pi Session asks for input and survives Session loss via reconstruction.",
+        "Migration from edge A to B retains Task identity and binds new receipts to the new epoch.",
+        "Node restart and Host restart preserve accepted work and resume from actual state.",
+        "Migration waiting feedback resolves only after actual start on the destination."
+      ]
+    },
+    {
+      "id": "feedback",
+      "kind": "controlled-fault-real-http",
+      "entry": "scripts/kernel-feedback-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Actual authenticated HTTP delivery exposes failure, recovery and recurrence.",
+        "Closed Channel and unavailable endpoint recover without inventing delivery.",
+        "Slow business delivery does not block unrelated feedback.",
+        "Invalid facts receive a private safe explanation; feedback text is not an authorization bypass.",
+        "Answered stale questions are not subsequently sent."
+      ]
+    },
+    {
+      "id": "state-contracts",
+      "kind": "controlled-input-real-host-state",
+      "entry": "scripts/benchmark/state-contracts.ts",
+      "args": [],
+      "criteria": ["Check scoped effects, untouched bystanders and causal milestones against the actual Host state."]
+    },
+    {
+      "id": "async-contracts",
+      "kind": "controlled-asynchronous-events-real-state",
+      "entry": "scripts/benchmark/async-contracts.ts",
+      "args": [],
+      "criteria": ["Verify the effect of late, duplicate or interleaved events on the responsible task and unrelated tasks."]
+    },
+    {
+      "id": "workbench",
+      "kind": "real-browser-controlled-worker",
+      "entry": "scripts/kernel-workbench-smoke.ts",
+      "args": [],
+      "criteria": [
+        "Actual desktop/mobile browser interactions cross authenticated production HTTP APIs.",
+        "Tasks, decisions, inputs, feedback, memory and execution facts match persisted state.",
+        "Late responses do not switch the selected Task or reveal another Task's details.",
+        "Requested artifact downloads work and no credential is rendered or unexpected external request made."
+      ]
+    },
+    {
+      "id": "cli-http",
+      "kind": "real-cli-real-router-real-pi",
+      "entry": "scripts/benchmark/cli-http-live.ts",
+      "args": [],
+      "criteria": [
+        "Unauthenticated and malformed HTTP messages create no Task.",
+        "An actual CLI child process reads the isolated Host through real authenticated HTTP.",
+        "A natural CLI greeting is routed, answered and delivered by the real Router and Pi.",
+        "CLI followup remains on the selected Task and its new delivery and persisted state agree."
+      ]
+    },
+    {
+      "id": "proactive",
+      "kind": "real-router-real-pi-observed-events",
+      "entry": "scripts/benchmark/proactive-live.ts",
+      "args": [],
+      "criteria": [
+        "A registered file/HTTP/timer observation produces work without a new owner message.",
+        "Actual event identity, Router decision, native Worker output and delivery are linked.",
+        "An explicitly registered due followup is durably delivered once; its registration is not misrepresented as model initiative."
+      ]
+    },
+    {
+      "id": "decision",
+      "kind": "real-router-real-pi-natural-business-decision",
+      "entry": "scripts/benchmark/decision-live.ts",
+      "args": [],
+      "criteria": [
+        "Natural business wording produces a delivered confirmation question before any draft; no tool name or internal question type is mandatory.",
+        "An actual owner answer is sent over authenticated HTTP through an ordinary message or a real decision's existing API; the original Task/native Session consumes it.",
+        "Agreement delivers the requested draft with time, place and event; disagreement delivers a cancellation explanation without a draft, authority expansion or pending question."
+      ]
+    },
+    {
+      "id": "decision-control",
+      "kind": "real-router-real-pi-directed-decision-capability",
+      "entry": "scripts/benchmark/decision-control-live.ts",
+      "args": [],
+      "criteria": [
+        "Explicitly directed request_decision creates a real owner decision; this is not natural tool-selection evidence.",
+        "HTTP approval resumes the original Task/Session and delivers the requested draft.",
+        "HTTP rejection resumes the same Worker with the refusal, creates no draft and never expands authorization."
+      ]
+    },
+    {
+      "id": "material-collaboration",
+      "kind": "real-router-real-pi-two-host-material-continuation",
+      "entry": "scripts/benchmark/material-collaboration-live.ts",
+      "args": [],
+      "criteria": [
+        "Two isolated Host processes run real Router/Pi sessions and exchange actual collaboration messages without using personal services.",
+        "Pi's question turn ends normally before the owner answers, with no native interruption or Host execution.stop operation.",
+        "An ordinary material wait accepts the owner's followup and the authorized collaborator result; the original Worker actually reads the result before completing.",
+        "The original Task/native Session reports a financial summary ready after reading the returned result, closes its material question normally and delivers that explicit report once the Task completes.",
+        "Work inputs expose their stable inputId in the actual native message; list_inputs is absent and no unread collaborator result body leaks through a recovery brief.",
+        "Match each outward result by its actual replyId to the ready report, acknowledged delivery and owner notification. Verify the recipient, text and order against the required collaborator input and Task completion. Private early summaries and early ready attempts are recorded separately from delivered results.",
+        "Each collaborator result is presented as one native work input, with actual queued/read/covered and delivery evidence. Busy-followup coverage is recorded separately. Questions and status notifications may be visible before readiness."
+      ]
+    },
+    {
+      "id": "memory-communication",
+      "kind": "real-core-and-live-collaboration-labelled-subcases",
+      "entry": "scripts/benchmark/memory-communication-live.ts",
+      "args": [],
+      "criteria": [
+        "An independently started real Tencent Core validates health, L0, search, identity isolation, correction, withdrawal and generation replacement.",
+        "A late old-generation write cannot pollute active search.",
+        "Actual Router/Pi memory use is distinguished from deterministic Core API checks.",
+        "Core outage does not stop unrelated work; local learning and deferred projection survive until restart.",
+        "Independent Hosts exchange actual collaboration messages and consume the result before original work continues."
+      ]
+    }
+  ]
+}

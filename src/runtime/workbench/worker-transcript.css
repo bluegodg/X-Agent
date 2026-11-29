@@ -1,0 +1,114 @@
+.worker-assignment-header, .worker-activity time { font-variant-numeric: tabular-nums; }
+.worker-assignment-header .worker-assignment-id {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font: 550 11px/1.5 ui-monospace, Consolas, monospace;
+}
+
+.worker-activity {
+  --track-inset: 16px;
+  display: grid;
+  gap: 16px;
+  margin: 12px 0 4px;
+  margin-inline-start: 8px;
+  padding-inline-start: var(--track-inset);
+  border-inline-start: 1px solid var(--accent-border);
+}
+
+.worker-activity:empty { display: none; }
+.worker-activity > * { min-width: 0; }
+
+.worker-activity .worker-input {
+  max-width: min(88%, 620px);
+  padding: 10px 14px;
+  line-height: 1.6;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.worker-input p { white-space: pre-wrap; }
+.worker-input time { display: block; margin-top: 4px; text-align: right; font-size: 11px; }
+.worker-output { font-size: 14px; }
+.worker-output[data-phase="commentary"] { color: var(--muted); }
+
+.worker-tools { position: relative; }
+.worker-tools::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(0px - var(--track-inset) - 4px);
+  top: 14px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--accent-icon);
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.worker-tool-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: left;
+}
+
+.worker-tool-summary:hover, .worker-call > summary:hover { background: var(--accent-soft); color: var(--accent-hover); }
+.worker-tool-summary[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.worker-tool-calls { display: grid; gap: 5px; }
+.worker-tool-summary[aria-expanded="true"] + .worker-tool-calls { margin: 3px 0 0 8px; padding-left: 10px; }
+
+.worker-activity .worker-call {
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+
+.worker-activity .worker-call[open] { border-color: var(--accent-border); background: var(--surface); }
+.worker-call > summary { min-height: 34px; padding: 5px 7px; border-radius: var(--radius); }
+.worker-call > summary > svg { color: var(--accent-icon); }
+.worker-call-name { max-width: 44%; font-size: 13px; font-weight: 550; }
+.worker-call-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px/1.5 ui-monospace, Consolas, monospace;
+}
+
+.worker-call-state { flex: none; padding-left: 2px; white-space: nowrap; font-size: 11px; }
+.worker-call[data-state="running"] .worker-call-state { color: var(--accent); }
+.worker-call[data-state="returned"] .worker-call-state { color: #276747; }
+.worker-activity .worker-call[data-state="failed"] { border-color: #f1d4d6; color: var(--danger); background: #fffafb; }
+.worker-call[data-state="failed"] > summary > svg { color: var(--danger); }
+.worker-call[data-state="failed"] > summary:hover { color: var(--danger); background: #fff3f4; }
+.worker-activity .worker-call[data-state="unconfirmed"] { border-color: #e8d6b2; }
+.worker-call[data-state="unconfirmed"] .worker-call-state { color: #835715; }
+.worker-call-part { display: grid; gap: 4px; margin: 4px 9px 9px; font-size: 12px; }
+.worker-call-part pre { max-height: 280px; background: var(--surface-subtle); }
+
+.worker-activity > .worker-event { display: flex; align-items: baseline; gap: 7px; border-radius: var(--radius); padding: 6px 8px; }
+.worker-activity > .worker-event > svg { align-self: center; }
+.worker-activity > .worker-event > time { margin-inline-start: auto; white-space: nowrap; }
+.worker-activity > .worker-error { background: #fff3f4; }
+
+@media (max-width: 720px) {
+  .worker-activity { --track-inset: 12px; gap: 12px; }
+  .worker-call-name { max-width: 54%; }
+  .worker-activity > .worker-event { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .worker-tool-summary > svg:last-child, .worker-call > summary > svg:first-child { transition: transform 140ms ease; }
+}

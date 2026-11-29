@@ -1,0 +1,53 @@
+# Dependencies and generated build/test output
+node_modules/
+.pnpm-store/
+dist/
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.log
+
+# Host and execution-node state, working files, and backups
+/.x-agent*/
+/workspace/
+/backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Local credentials. Publish only reviewed templates.
+.env
+.env.*
+!/.env.next.example
+*.key
+local-owner.key.*.tmp
+*.pem
+*.p12
+*.pfx
+
+# Private investigations, native session traces and downloaded reference material
+/.analysis/
+/.archify/
+# Publish user-facing documentation by explicit filename.
+/docs/*
+!/docs/usage.md
+!/docs/workbench-reading-club.png
+!/docs/examples/
+/docs/examples/*
+!/docs/examples/dsh-profiles.json
+# Local design review utilities only used with the private architecture baseline.
+/scripts/kernel-graph-map.ts
+/tests/kernel/graph-mapping.test.ts
+/AGENTS_v1.md
+browser-profile/
+
+# Local editor and OS state
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

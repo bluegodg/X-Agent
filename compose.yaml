@@ -1,0 +1,116 @@
+name: x-agent-next
+services:
+  x-agent-next:
+    image: x-agent-next:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    environment:
+      X_AGENT_ID: ${X_AGENT_ID:-x1-next}
+      X_AGENT_OWNER_ID: ${X_AGENT_OWNER_ID:-owner}
+      X_AGENT_OWNER_PASSWORD: ${X_AGENT_OWNER_PASSWORD:-}
+      X_AGENT_TOKEN: ${X_AGENT_TOKEN:-}
+      X_AGENT_FEISHU_APP_ID: ${X_AGENT_FEISHU_APP_ID:-}
+      X_AGENT_FEISHU_APP_SECRET: ${X_AGENT_FEISHU_APP_SECRET:-}
+      X_AGENT_ONEBOT_SELF_ID: ${X_AGENT_ONEBOT_SELF_ID:-}
+      X_AGENT_ONEBOT_TOKEN: ${X_AGENT_ONEBOT_TOKEN:-}
+      X_AGENT_PROVIDER: ${X_AGENT_PROVIDER:-deepseek}
+      X_AGENT_MODEL: ${X_AGENT_MODEL:-deepseek-flash}
+      X_AGENT_HOST_WORKER_ENABLED: ${X_AGENT_HOST_WORKER_ENABLED:-true}
+      X_AGENT_WORKSPACE_ROOTS: ${X_AGENT_WORKSPACE_ROOTS:-[]}
+      X_AGENT_WORKER_HARNESS: ${X_AGENT_WORKER_HARNESS:-pi}
+      X_AGENT_DSH_ENABLED: ${X_AGENT_DSH_ENABLED:-false}
+      X_AGENT_DSH_PROFILE: ${X_AGENT_DSH_PROFILE:-default}
+      X_AGENT_DSH_NATIVE_PROFILE: ${X_AGENT_DSH_NATIVE_PROFILE:-sdk}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      X_AGENT_CONCURRENCY: ${X_AGENT_CONCURRENCY:-}
+      X_AGENT_MEMORY_URL: ${X_AGENT_MEMORY_URL:-${X_AGENT_MEMORY_TOKEN:+http://memory-next:8420}}
+      X_AGENT_MEMORY_TOKEN: ${X_AGENT_MEMORY_TOKEN:-}
+      X_AGENT_MEMORY_SERVICE_ID: ${X_AGENT_MEMORY_SERVICE_ID:-x-agent-next}
+      X_AGENT_HTTP_ORIGINS: ${X_AGENT_HTTP_ORIGINS:-}
+    ports:
+      - '127.0.0.1:${X_AGENT_NEXT_PORT:-4312}:4312'
+    volumes:
+      - kernel-state:/state
+      - activation-state:/activation
+      - host-input:/workspace/inbox:ro
+    networks: [runtime]
+  memory-next:
+    profiles: [memory]
+    build:
+      context: .
+      dockerfile: deploy/MemoryCore.Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      TDAI_GATEWAY_HOST: 0.0.0.0
+      TDAI_GATEWAY_PORT: '8420'
+      TDAI_DATA_DIR: /memory-state
+      TDAI_GATEWAY_API_KEY: ${X_AGENT_MEMORY_TOKEN:-}
+      TDAI_LLM_API_KEY: ${DEEPSEEK_API_KEY:-}
+      TDAI_LLM_BASE_URL: ${TDAI_LLM_BASE_URL:-https://api.deepseek.com}
+      TDAI_LLM_MODEL: ${X_AGENT_MODEL:-deepseek-flash}
+    volumes:
+      - core-state:/memory-state
+    command:
+      - sh
+      - -ec
+      - |
+        : "$${TDAI_GATEWAY_API_KEY:?Set X_AGENT_MEMORY_TOKEN before enabling the memory profile}"
+        exec node --import tsx src/gateway/server.ts
+    networks: [runtime]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8420/health').then(r=>r.json()).then(h=>{if(!h.stores?.ftsAvailable)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+  execution-node:
+    profiles: [node]
+    image: x-agent-next:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    command: ['node', 'dist/src/runtime/node/main.js']
+    healthcheck:
+      disable: true
+    environment:
+      X_AGENT_HOST_URL: ${X_AGENT_HOST_URL:-http://x-agent-next:4312}
+      X_AGENT_NODE_ID: ${X_AGENT_NODE_ID:-work-pc}
+      X_AGENT_NODE_TOKEN: ${X_AGENT_NODE_TOKEN:-}
+      X_AGENT_NODE_ROLE: ${X_AGENT_NODE_ROLE:-both}
+      X_AGENT_NODE_DATA_DIR: /node-state
+      X_AGENT_NODE_WORKSPACE_ROOTS: ${X_AGENT_NODE_WORKSPACE_ROOTS:-[]}
+      X_AGENT_NODE_READ_ROOT: /workspace/inbox
+      X_AGENT_NODE_WRITE_ROOT: /workspace/output
+      X_AGENT_NODE_DSH_ENABLED: ${X_AGENT_NODE_DSH_ENABLED:-false}
+      X_AGENT_NODE_DSH_PROFILE: ${X_AGENT_NODE_DSH_PROFILE:-default}
+      X_AGENT_NODE_DSH_NATIVE_PROFILE: ${X_AGENT_NODE_DSH_NATIVE_PROFILE:-sdk}
+      DEEPSEEK_API_KEY: ${X_AGENT_NODE_DEEPSEEK_API_KEY:-}
+    volumes:
+      - node-state:/node-state
+      - node-input:/workspace/inbox:ro
+      - node-output:/workspace/output
+    networks: [runtime]
+networks:
+  runtime:
+    driver: bridge
+volumes:
+  kernel-state:
+  activation-state:
+  host-input:
+  core-state:
+  node-state:
+  node-input:
+  node-output:

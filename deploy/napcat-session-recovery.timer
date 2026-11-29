@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodically check the assistant QQ login on this device
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=30s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,53 @@
+# 旧容器拓扑的历史记录。当前部署使用仓库根 compose.yaml。
+services:
+  x-agent:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.legacy.reference
+    restart: unless-stopped
+    init: true
+    environment:
+      X_AGENT_ID: ${X_AGENT_ID:-x1}
+      X_AGENT_OWNER_ID: ${X_AGENT_OWNER_ID:-owner}
+      X_AGENT_TOKEN: ${X_AGENT_TOKEN:?Set a private owner token}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?Set the provider credential}
+      X_AGENT_PROVIDER: ${X_AGENT_PROVIDER:-deepseek}
+      X_AGENT_MODEL: ${X_AGENT_MODEL:-deepseek-flash}
+      X_AGENT_MEMORY_URL: ${X_AGENT_MEMORY_URL:-http://memory:8420}
+      X_AGENT_MEMORY_TOKEN: ${X_AGENT_MEMORY_TOKEN:?Set the private Core token}
+      X_AGENT_MEMORY_SERVICE_ID: x-agent
+    ports:
+      - "127.0.0.1:4310:4310"
+    volumes:
+      - agent-state:/state
+      - agent-input:/workspace/inbox
+      - agent-output:/workspace/output
+    depends_on:
+      memory:
+        condition: service_healthy
+  memory:
+    build:
+      context: ..
+      dockerfile: deploy/MemoryCore.Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      TDAI_GATEWAY_HOST: 0.0.0.0
+      TDAI_GATEWAY_PORT: "8420"
+      TDAI_DATA_DIR: /memory-state
+      TDAI_GATEWAY_API_KEY: ${X_AGENT_MEMORY_TOKEN:?Set the private Core token}
+      TDAI_LLM_API_KEY: ${DEEPSEEK_API_KEY:?Set the provider credential}
+      TDAI_LLM_BASE_URL: https://api.deepseek.com
+      TDAI_LLM_MODEL: ${X_AGENT_MODEL:-deepseek-flash}
+    volumes:
+      - memory-state:/memory-state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8420/health').then(r=>r.json()).then(h=>{if(!h.stores?.ftsAvailable)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+volumes:
+  agent-state:
+  agent-input:
+  agent-output:
+  memory-state:

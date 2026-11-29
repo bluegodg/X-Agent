@@ -1,0 +1,17 @@
+verifyDepsBeforeRun: false
+allowBuilds:
+  esbuild: true
+  protobufjs: true
+  '@google/genai': false
+  '@deepseek-ai/dsh-subprocess-local': true
+  koffi: true
+  node-pty: true
+minimumReleaseAgeExclude:
+  - '@earendil-works/pi-agent-core@1.5.2'
+  - '@earendil-works/pi-ai@1.5.2'
+  - '@earendil-works/pi-codemode@1.5.2'
+  - '@earendil-works/pi-coding-agent@1.5.2'
+  - '@earendil-works/pi-mcp@1.5.2'
+  - '@earendil-works/pi-schema@1.5.2'
+  - '@earendil-works/pi-telemetry@1.5.2'
+  - '@earendil-works/pi-tui@1.5.2'

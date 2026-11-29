@@ -1,0 +1,60 @@
+# X-Agent 使用与部署
+
+在本机体验可从 [README 的启动步骤](../README.md#启动)开始。先发送「请给周五的读书会写一句欢迎词」，收到后在同一任务里追加「改成英文」。Task 视角显示实际交付的两份答复，中控视角可以回看 Worker 的活动。
+
+## 选择 Worker
+
+「设置 → 中控模型」只配置 Router。要给一台设备上的 Pi 或 DSH 指定提供方、模型或 API Key，进入「设置 → Worker 预设 → 设备上的模型与密钥」，先选择设备，再选择 Agent。留空密钥会沿用设备上该 Agent 对所选提供方的凭据；已有单独保存的密钥时，勾选「移除已保存的密钥」可以切回原生凭据。选回「使用这个 Agent 自己的模型和凭据」并保存，即可清除整个覆盖。变更从下次启动执行时生效。远程设备通过 HTTPS 使用专门给它配置的密钥。
+
+在工作台的执行设备列表刷新 Agent 目录，查看每台设备发现了哪些 Agent。在「设置 → Worker 预设」选择设备支持的模型、思考力度及风格，再在新任务里选择该预设。Codex 和 Claude Code 使用执行设备上的安装和账号；在启动节点的系统账号下完成登录。
+
+要启用 DSH，在运行 Worker 的 Host 配置 `X_AGENT_DSH_ENABLED=true`，独立执行节点则配置 `X_AGENT_NODE_DSH_ENABLED=true`，重启相应进程。需要自定义 Profile 时可复制 [DSH 配置示例](examples/dsh-profiles.json)，将目录改为本机路径，并通过对应的 `X_AGENT_DSH_PROFILES_FILE` 或 `X_AGENT_NODE_DSH_PROFILES_FILE` 指定文件。
+
+## 部署与连接设备
+
+按 [Docker 启动说明](../README.md#使用-docker)部署常驻 Host。只在其他设备运行 Worker 时，给 Host 设置 `X_AGENT_HOST_WORKER_ENABLED=false`。默认 Compose 将工作台映射到回环地址。要从其他设备访问，用 HTTPS 反向代理连接 Host，并启用 WebSocket 转发。
+
+1. 在工作台的执行设备页面注册设备，设置设备编号并分配独立令牌。
+2. 在执行设备上安装项目依赖和要使用的 Agent。在该设备的 `.env.next` 中填写 `X_AGENT_HOST_URL`、`X_AGENT_NODE_ID` 和 `X_AGENT_NODE_TOKEN`，然后在项目根目录运行 `pnpm endpoint`。
+3. 在工作台确认设备在线，再选择该设备创建任务。设备默认使用运行 Agent 的系统账号已有的凭据，也可以在网页单独配置该设备的 Pi 或 DSH。
+
+使用内置 MemoryCore 时，另设 `X_AGENT_MEMORY_TOKEN`，运行 `docker compose --env-file .env.next --profile memory up --build -d`。已有独立服务时，给 Host 配置对应的 `X_AGENT_MEMORY_URL` 和令牌。更多环境变量见[配置示例](../.env.next.example)。
+
+## 工作区与同步
+
+在存放项目的设备上准备目录。用 `X_AGENT_WORKSPACE_ROOTS`（Host）或 `X_AGENT_NODE_WORKSPACE_ROOTS`（执行节点）指定可登记的目录和读写权限。在工作台的项目工作区页面选择设备、填写该设备上的绝对路径。只读目录可用来浏览和下载材料；派工时选用可写工作区。
+
+**用 Docker 访问已有项目。** 例如项目在宿主机的 `/srv/projects/bookclub`。在根目录新建 `compose.override.yaml`，把项目挂载给实际执行工作的服务。以下示例由 Host 执行。
+
+```yaml
+services:
+  x-agent-next:
+    volumes:
+      - /srv/projects/bookclub:/projects/bookclub
+```
+
+在同目录的 `.env.next` 中加入 `X_AGENT_WORKSPACE_ROOTS='[{"path":"/projects/bookclub","access":"write"}]'`，运行 `docker compose --env-file .env.next up -d`，再在工作台登记容器内路径 `/projects/bookclub`。若项目在独立的 Docker 执行节点，在那台设备把卷挂到 `execution-node` 服务，改设 `X_AGENT_NODE_WORKSPACE_ROOTS`，用 `docker compose --env-file .env.next --profile node up -d execution-node` 启动。挂载目录需允许容器中的 `node` 用户进行所选操作。仅供读取的材料使用卷后缀 `:ro` 并将 `access` 设为 `read`。
+
+Worker 开始使用工作区后，文件会增量同步到常驻 Host，范围包括隐藏文件、`.git`、`.env` 和依赖目录。请选择适合上传到自己 Host 的项目目录。在任务详情里可以查看实际执行设备、目录和交付附件。
+
+计划换机时，从任务发起迁移，待同步完成后在目标设备续做。原设备突然掉线时，可以先查看最近已同步版本，再决定是否用这个版本继续。工作区同步覆盖项目文件；换机后能否打开同一段原生会话，还取决于对应 Agent。
+
+## 飞书与 QQ
+
+- **飞书私聊**：在自建应用中启用机器人和长连接，订阅 `im.message.receive_v1`，申请 `im:message.p2p_msg:readonly` 和 `im:message:send_as_bot` 权限，发布应用。在 Host 设置 `X_AGENT_FEISHU_APP_ID` 和 `X_AGENT_FEISHU_APP_SECRET`。
+- **QQ**：单独安装兼容 OneBot v11 的协议端（例如 NapCat），登录助手账号。在 Host 设置 `X_AGENT_ONEBOT_SELF_ID` 和至少 16 个字符的 `X_AGENT_ONEBOT_TOKEN`。协议端选反向 WebSocket Universal，填同一令牌和 `wss://你的域名/v1/im/onebot/ws`。代理需转发 WebSocket Upgrade、Authorization 和 X-Self-ID。
+
+在「设置 → 联系人与策略」调整接单范围。通过主人私聊操作前，先在工作台绑定相应的主人身份。
+
+## 备份与恢复
+
+源码部署使用默认目录时，先停止 Host 和相关执行节点，再运行：
+
+```sh
+node --import tsx scripts/kernel-backup.ts backup --data-dir .x-agent-next --activation-dir .x-agent-activation --to backups/host
+node --import tsx scripts/kernel-backup.ts restore --from backups/host --data-dir .x-agent-next-restored --activation-dir .x-agent-activation
+```
+
+备份和恢复目标使用新的或空的目录。恢复后，将 `X_AGENT_NEXT_DATA_DIR` 指向恢复的目录再启动。若附件目录在数据目录之外，备份和恢复都需指定 `--artifact-root`。远端设备自己的状态和原生会话目录需要在各设备另外备份。
+
+**备份含有密钥，请存放在仅主人可访问的位置。** 工作台保存的 Router 模型、各执行设备的模型设置及对应 API Key 会随 Host 恢复。浏览设备需要重新登录。本机首次启动可在网页设置密码，Docker 或远程部署使用部署时配置的工作台密码。若恢复命令提示备份里没有模型设置，而你曾在网页里配置过，请在「设置」中重新填写。
