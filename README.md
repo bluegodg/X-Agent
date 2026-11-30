@@ -1,8 +1,8 @@
 # X-Agent
 
-**X-Agent 是一个采用 Router–Worker 架构的 Personal Super-Agent。** 它的目标是成为你的**个人事务操作系统（Personal Operating System）**，长期理解你的目标和偏好，替你组织、规划和委派工作。即使你没有发来下一条消息，它也能根据进展，在授权范围内主动推进下一步。
+**X-Agent 是一个持续在线的个人超级管家。** 你可以把几件事同时交给它，在平常使用的渠道补充要求，然后回去做自己的事。它替你操作合适的 Agent，记住每件事由谁承办、相关资料在哪里，把可以使用的成果送回来。遇到需要你取舍的事，它会把问题和依据一起带给你。你也可以随时查看实际执行过程。
 
-常驻的中控 **Router** 担任你的私人幕僚长（Personal Chief of Staff）。它可以把工作交给 Pi、DeepSeek Harness、Codex 或 Claude Code。这些 **Worker** 在各自的原生会话里使用工具、检查成果并交稿。比如一份周报还缺同事的统计结果，Router 会跟踪这件事，收到结果后安排续办，需要你拍板时回到原对话请示。
+X-Agent 的 Router–Worker 架构受到 DeepSeek 团队 Super-agent 设计的启发。常驻中控 **Router** 担任你的私人幕僚长（Personal Chief of Staff），在授权范围内组织和协调工作。Pi、DeepSeek Harness、Codex 和 Claude Code 作为 **Worker**，在各自的原生会话中执行任务。项目的长期目标是成为你的**个人事务操作系统（Personal Operating System）**，让分散在不同渠道、设备和 Agent 里的工作，都能围绕你的目标持续开展。[DSH Super-agent 的设计原则](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md)
 
 ![读书会任务的 Task 视角。主人发出「请给周五的读书会写一句中文欢迎词。」，下方收到了欢迎词和一版更简短的措辞，任务显示已完成。](docs/workbench-reading-club.png)
 
@@ -125,6 +125,8 @@ Worker 的多 Harness 适配和设备发现参考了 [Multica 的 Agent 适配�
 当前 Host 使用 SQLite 格式 6。已有旧版工作目录时，为 `X_AGENT_NEXT_DATA_DIR` 和端侧的 `X_AGENT_NODE_DATA_DIR` 分别指定新目录，再启动同版本的 Host 和执行节点。此前的任务与历史保存在原目录。
 
 同一派工可以提交多份有效 `ready`。忙时收到的独立 `followup` 在原派工的原生后续回合处理，`steer` 可以补充正在处理的工作。每份可独立使用的答复以自己的 `replyId` 交付正文和附件。请求人要求一起交付时，等整项工作完成再发。依赖必要外协材料的答复须在 Worker 处理相应版本的材料后提交。向委派方回传的协议 `result` 表示整项受托工作完成。
+
+比如一份周报还缺同事的统计结果，Router 会跟踪这件事，收到结果后安排续办，需要你拍板时回到原对话请示。
 
 Pi Worker 使用原生工具、Skills、AGENTS、扩展、MCP 和本地配置。中控管理会话及提问，Pi 负责内部循环。原生扩展及脚本属于执行节点的可信环境。[选择 Worker](docs/usage.md#选择-worker)
 
