@@ -52,7 +52,7 @@ describe('QQ 群公开对话的 Router 判断', () => {
       X_AGENT_READ_ROOT: join(root, 'input'),
       X_AGENT_HOST_WORKER_ENABLED: 'false',
       X_AGENT_TOKEN: 'qq-group-router-test-token',
-      X_AGENT_ONEBOT_SELF_ID: '900', X_AGENT_ONEBOT_TOKEN: 'qq-group-router-wire-token',
+      X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: '900', X_AGENT_ONEBOT_TOKEN: 'qq-group-router-wire-token',
     });
     const calls: Parameters<CoordinatorDriver['run']>[0][] = [];
     const outputs = [

@@ -51,19 +51,22 @@ export function TaskAccessSettings() {
       </SettingsForm>}
     </Group>
     <Group title="平台联系人">
-      <p className="muted">QQ 以助手账号的好友关系为准。飞书可从给助手发过私聊的人中选择联系人。</p>
+      <p className="muted">QQ 官方机器人根据加好友和删好友事件识别私聊联系人。已有好友可向 QQ 核对；群成员在群内按联系人处理。飞书私聊联系人由主人登记。</p>
       {contacts?.map(account => {
         const path = [account.provider, account.accountId, account.contactId].map(pathId).join('/');
-        const label = account.trusted ? '移出联系人' : '设为联系人';
-        return <Row key={path} title={'飞书 · ' + account.contactId}
-          detail={['助手账号 ' + account.accountId, account.trusted ? '联系人' : '非联系人',
+        const officialQq = account.provider === 'qqbot';
+        const label = officialQq ? '核对 QQ 好友关系' : account.trusted ? '移出联系人' : '设为联系人';
+        const relationship = officialQq && account.platformFriend === undefined ? '好友关系待核对' : account.trusted ? '联系人' : '非联系人';
+        return <Row key={path} title={(account.provider === 'qqbot' ? 'QQ 官方机器人' : '飞书') + ' · ' + account.contactId}
+          detail={['助手账号 ' + account.accountId, relationship,
             account.lastReceivedAt && '最近来信 ' + dateLabel(account.lastReceivedAt)].filter(Boolean).join(' · ')}
           actions={<Command label={label + ' · ' + account.contactId} run={async () => {
-            await request(contactsPath + '/' + path, { method: 'PUT', body: { trusted: !account.trusted } });
+            if (officialQq) await request('/v1/owner/qqbot/friendship/' + pathId(account.accountId) + '/' + pathId(account.contactId) + '/refresh', { method: 'POST' });
+            else await request(contactsPath + '/' + path, { method: 'PUT', body: { trusted: !account.trusted } });
             refresh();
           }}>{label}</Command>} />;
       })}
-      {contacts?.length === 0 && <p className="muted">暂无可设置的飞书联系人。</p>}
+      {contacts?.length === 0 && <p className="muted">暂无可设置的私聊联系人。</p>}
     </Group>
   </>;
 }

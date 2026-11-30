@@ -25,6 +25,7 @@ const schema = z.object({
   nodeId: z.string(),
   hostWorkerEnabled: z.boolean().optional(),
   feishu: z.object({ appId: z.string().min(1).max(128), appSecret: z.string().min(1) }).optional(),
+  qqbot: z.object({ appId: z.string().regex(/^[1-9]\d{0,19}$/), appSecret: z.string().min(1).regex(/^\S+$/) }).optional(),
   onebot: z.object({ selfId: z.string().regex(/^[1-9]\d{0,19}$/), token: z.string().min(16).regex(/^\S+$/) }).optional(),
   piProfilesFile: z.string().optional(),
   piProfileId: z.string().default('default'),
@@ -60,7 +61,8 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     throw new Error('New kernel must use its own fresh data directory');
   const host = !env.X_AGENT_HOST || env.X_AGENT_HOST === 'localhost' ? '127.0.0.1' : env.X_AGENT_HOST;
   const ownerKey = hostOwnerKey(env.X_AGENT_TOKEN, dataDir);
-  if (env.X_AGENT_ONEBOT_TOKEN && env.X_AGENT_ONEBOT_TOKEN === ownerKey)
+  const qqTransport = z.enum(['official', 'onebot']).default('official').parse(env.X_AGENT_QQ_TRANSPORT);
+  if (qqTransport === 'onebot' && env.X_AGENT_ONEBOT_TOKEN && env.X_AGENT_ONEBOT_TOKEN === ownerKey)
     throw new Error('OneBot needs a separate connection credential');
   return schema.parse({
     agentId: env.X_AGENT_ID ?? 'x1',
@@ -68,7 +70,9 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     token: ownerKey,
     feishu: env.X_AGENT_FEISHU_APP_ID || env.X_AGENT_FEISHU_APP_SECRET
       ? { appId: env.X_AGENT_FEISHU_APP_ID, appSecret: env.X_AGENT_FEISHU_APP_SECRET } : undefined,
-    onebot: env.X_AGENT_ONEBOT_SELF_ID || env.X_AGENT_ONEBOT_TOKEN
+    qqbot: qqTransport === 'official' && (env.X_AGENT_QQ_BOT_APP_ID || env.X_AGENT_QQ_BOT_APP_SECRET)
+      ? { appId: env.X_AGENT_QQ_BOT_APP_ID, appSecret: env.X_AGENT_QQ_BOT_APP_SECRET } : undefined,
+    onebot: qqTransport === 'onebot'
       ? { selfId: env.X_AGENT_ONEBOT_SELF_ID, token: env.X_AGENT_ONEBOT_TOKEN } : undefined,
     host,
     port: env.X_AGENT_NEXT_PORT ?? 4312,

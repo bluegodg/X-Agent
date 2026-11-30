@@ -34,7 +34,7 @@ async function fixture(allowMemory = false, onebot = false) {
       X_AGENT_NEXT_DATA_DIR: join(root, 'state'),
       X_AGENT_ACTIVATION_DIR: join(root, 'activation'),
       X_AGENT_READ_ROOT: join(root, 'inbox'),
-      ...(onebot && { X_AGENT_ONEBOT_SELF_ID: '50100', X_AGENT_ONEBOT_TOKEN: 'memory-isolated-onebot-token' }),
+      ...(onebot && { X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: '50100', X_AGENT_ONEBOT_TOKEN: 'memory-isolated-onebot-token' }),
     }),
     {
       decision: { decide: async () => ({ action: 'new', complexity: 'ordinary', reason: 'Explicit test task' }) },

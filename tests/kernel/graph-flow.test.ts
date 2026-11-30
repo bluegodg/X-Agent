@@ -126,7 +126,7 @@ async function fixture(decision?: DecisionModel, onebot = false) {
     X_AGENT_NEXT_DATA_DIR: join(root, 'state'),
     X_AGENT_ACTIVATION_DIR: join(root, 'activation'),
     X_AGENT_READ_ROOT: join(root, 'input'),
-    ...(onebot && { X_AGENT_ONEBOT_SELF_ID: '10001', X_AGENT_ONEBOT_TOKEN: 'test-qq-file-protocol' }),
+    ...(onebot && { X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: '10001', X_AGENT_ONEBOT_TOKEN: 'test-qq-file-protocol' }),
   });
   const harness = new Harness();
   const options = {

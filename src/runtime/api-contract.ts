@@ -16,7 +16,7 @@ export type RuntimeReadView =
 /** Public application boundary. HTTP and CLI only authenticate, validate and call this API. */
 export interface RuntimeApi {
   readonly hostModels: Pick<HostModelSettings, 'view' | 'needsSetup' | 'save' | 'worker'>;
-  readonly imOwnerAccounts: Pick<DirectImRoutes, 'ownerAccounts' | 'bindOwnerAccount' | 'unbindOwnerAccount' | 'taskContacts' | 'setTrustedContact'>;
+  readonly imOwnerAccounts: Pick<DirectImRoutes, 'ownerAccounts' | 'bindOwnerAccount' | 'unbindOwnerAccount' | 'taskContacts' | 'setTrustedContact' | 'refreshQqFriendship'>;
   taskIntakeSettings(): TaskIntakeSettings;
   setTaskIntakeSettings(settings: TaskIntakeSettings): TaskIntakeSettings;
   readonly workspaces: import('./flows/workspaces.js').WorkspaceFlow;

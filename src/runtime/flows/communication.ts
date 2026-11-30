@@ -45,6 +45,7 @@ import { externalTaskRequestPurpose, externalWorkerRequestText } from '../contra
 import { legacyRequirementsPrefix, sourceInputForWorker } from '../../kernel/execution/worker-input.js';
 import type { ArtifactRef } from '../../kernel/shared/ports.js';
 import { parsePeerFeedback } from '../contracts/peer-feedback.js';
+import { isQqPeer } from '../shared/qq-reply-text.js';
 
 export interface DeliveryEnvelope extends Entity {
   planId: string;
@@ -177,7 +178,7 @@ export class CommunicationFlow {
     if (result.artifacts.length && delivered.some(record => {
       const receipt = record.transportReceipt;
       const attachments = receipt?.attachments;
-      if (receipt?.provider !== 'onebot' || !attachments?.length) return false;
+      if (!receipt || !['onebot', 'qqbot'].includes(receipt.provider) || !attachments?.length) return false;
       const envelope = metadata.get(`disclosure-envelope:${record.id}`) as DeliveryEnvelope | undefined;
       return envelope?.taskId === taskId && envelope.assignmentId === result.assignmentId &&
         !!result.replyId && envelope.replyId === result.replyId &&
@@ -1397,7 +1398,7 @@ export class CommunicationFlow {
     const platformPeerId = route.replyTo && p.recipientId === o.identity.ownerId
       ? o.platformOwnerSource?.(route.replyTo, route.location.id)?.peerId : undefined;
     const privateFiles = !p.collaboration && !businessQuestionId && p.replyId && route.location.kind === 'direct' &&
-      (platformPeerId ?? p.recipientId).startsWith('im:onebot:') && acceptedResult?.replyId === p.replyId
+      isQqPeer(platformPeerId ?? p.recipientId) && acceptedResult?.replyId === p.replyId
       ? acceptedResult.artifacts.map(file => {
           if (file.taskId !== task.id || file.assignmentId !== p.assignmentId)
             throw new Error('Private reply attachment does not belong to this result');

@@ -7,7 +7,7 @@ import type { Entity, Identity, Repository, UnitOfWork } from '../../../kernel/s
 import type { WorkRelationship } from '../../../kernel/policy/index.js';
 import { qqGroupLocationId, type QqGroupContext } from '../../shared/qq-group.js';
 
-export type DirectProvider = 'feishu' | 'onebot';
+export type DirectProvider = 'feishu' | 'qqbot' | 'onebot';
 export interface ImContactAccount {
   provider: DirectProvider;
   accountId: string;
@@ -19,12 +19,14 @@ export interface DirectDestination {
   contactId: string;
   conversationId: string;
   sourceMessageId: string;
+  replySequence?: number;
   /** Recurring deliveries post a new message in the verified original private chat. */
   postToChat?: true;
 }
 export interface IncomingDirectMessage {
   contactId: string;
   messageId: string;
+  messageIndex?: string;
   conversationId: string;
   text: string;
   occurredAt: string;
@@ -38,8 +40,9 @@ export interface IncomingDirectMessage {
 }
 export type ReceiveDirectMessage = (message: IncomingDirectMessage) => void;
 export interface DirectTransport {
-  send(destination: DirectDestination, text: string, deliveryId: string): Promise<string>;
+  send(destination: DirectDestination, text: string, deliveryId: string): Promise<string | { messageId: string; quoteId?: string }>;
   sendFile?(destination: DirectDestination, name: string, bytes: Uint8Array): Promise<string>;
+  isPlatformFriend?(contactId: string): Promise<boolean>;
 }
 export interface DirectReplyFile {
   id: string;
@@ -52,7 +55,9 @@ export type DirectRecord = Entity & (
   | { kind: 'interaction'; peerId: string; firstSourceId: string; occurredAt: string }
   | ({ kind: 'owner-account' } & OwnerAccountBinding)
   | ({ kind: 'trusted-contact' } & ImContactAccount & { boundAt: string; bindingId: string })
+  | { kind: 'qqbot-friend'; accountId: string; contactId: string; friend: boolean; at: string; boundAt: string; bindingId: string }
   | { kind: 'attempt'; remoteId?: string }
+  | { kind: 'qqbot-replies'; attempts: string[] }
   | { kind: 'sent'; localId: string }
 );
 const key = (prefix: string, ...fields: string[]) =>
@@ -60,7 +65,7 @@ const key = (prefix: string, ...fields: string[]) =>
 export function directPeerId(provider: DirectProvider, account: string, contact: string) {
   return ['im', provider, encodeURIComponent(account), encodeURIComponent(contact)].join(':');
 }
-export const isDirectPeer = (id: string) => /^im:(feishu|onebot):/.test(id);
+export const isDirectPeer = (id: string) => /^im:(feishu|qqbot|onebot):/.test(id);
 const blocked = (code: string) => new CommunicationTransportError({ kind: 'blocked', code });
 
 /** 将已核验的平台消息绑定到实际账号和原会话，供业务收件和原路回复。 */
@@ -129,14 +134,55 @@ export class DirectImRoutes {
     return { ok: true };
   }
 
-  taskContacts(): Array<ImContactAccount & { lastReceivedAt?: string; trusted: boolean }> {
+  updateQqFriendship(accountId: string, contactId: string, friend: boolean, at: string) {
+    const id = key('qqbot-friend', accountId, contactId);
+    return this.transactions.run(() => {
+      const previous = this.records.get(id);
+      if (previous?.kind === 'qqbot-friend' && (previous.at > at || (previous.at === at && (!previous.friend || friend)))) return;
+      this.records.save({ id, kind: 'qqbot-friend', accountId, contactId, friend, at, boundAt: at, bindingId: randomUUID() });
+    });
+  }
+
+  async refreshQqFriendship(accountId: string, contactId: string) {
+    const contact = this.taskContacts().find(item => item.provider === 'qqbot' && item.accountId === accountId && item.contactId === contactId);
+    if (!contact) throw new Error('请选择该机器人已收到来信或好友事件的账号。');
+    const transport = this.transports.get(key('account', 'qqbot', accountId));
+    if (!transport?.isPlatformFriend) throw new Error('该 QQ 官方机器人尚未接入。');
+    const id = key('qqbot-friend', accountId, contactId);
+    const before = this.records.get(id);
+    const checkedAt = new Date().toISOString();
+    const friend = await transport.isPlatformFriend(contactId);
+    this.transactions.run(() => {
+      const current = this.records.get(id);
+      if (current?.kind === 'qqbot-friend') {
+        if (before?.kind !== 'qqbot-friend' || current.bindingId !== before.bindingId || current.at !== before.at || current.at > checkedAt) return;
+        if (current.friend === friend) {
+          this.records.save({ ...current, at: checkedAt });
+          return;
+        }
+      }
+      this.updateQqFriendship(accountId, contactId, friend, checkedAt);
+    });
+    return { ok: true };
+  }
+
+  taskContacts() {
+    type Contact = ImContactAccount & { lastReceivedAt?: string; trusted: boolean; platformFriend?: boolean };
     const { contacts } = this.ownerAccounts();
-    const result = new Map<string, ImContactAccount & { lastReceivedAt?: string; trusted: boolean }>();
+    const result = new Map<string, Contact>();
     for (const { provider, accountId, contactId, lastReceivedAt } of contacts) {
-      if (provider !== 'feishu' || this.ownerAccount(provider, accountId, contactId)) continue;
+      if (provider === 'onebot' || this.ownerAccount(provider, accountId, contactId)) continue;
       result.set(directPeerId(provider, accountId, contactId), { provider, accountId, contactId, lastReceivedAt, trusted: false });
     }
     for (const record of this.records.list()) {
+      if (record.kind === 'qqbot-friend') {
+        const { accountId, contactId, friend } = record;
+        if (!this.ownerAccount('qqbot', accountId, contactId)) {
+          const peer = directPeerId('qqbot', accountId, contactId);
+          result.set(peer, { ...result.get(peer), provider: 'qqbot', accountId, contactId, trusted: friend, platformFriend: friend });
+        }
+        continue;
+      }
       if (record.kind !== 'trusted-contact') continue;
       const { provider, accountId, contactId } = record;
       if (this.ownerAccount(provider, accountId, contactId)) continue;
@@ -147,15 +193,15 @@ export class DirectImRoutes {
   }
 
   setTrustedContact({ provider, accountId, contactId }: ImContactAccount, trusted: boolean): { ok: true } {
-    if (provider !== 'feishu') throw new Error('QQ 联系人以账号的好友关系为准。');
+    if (provider !== 'feishu') throw new Error('QQ 私聊联系人以平台好友关系为准。');
     const id = key('trusted-contact', provider, accountId, contactId);
     return this.transactions.run(() => {
       if (!trusted) this.records.delete(id);
       else {
         if (this.ownerAccount(provider, accountId, contactId)) throw new Error('主人的权限由已绑定账号决定。');
         if (!this.records.get(id)) {
-          if (!this.taskContacts().some(contact => contact.accountId === accountId && contact.contactId === contactId))
-            throw new Error('请选择该飞书应用已收到来信的联系人。');
+          if (!this.taskContacts().some(contact => contact.provider === provider && contact.accountId === accountId && contact.contactId === contactId))
+            throw new Error('请选择该应用已收到来信的联系人。');
           this.records.save({ kind: 'trusted-contact', id, provider, accountId, contactId,
             bindingId: randomUUID(), boundAt: new Date().toISOString() });
         }
@@ -174,6 +220,11 @@ export class DirectImRoutes {
     if (source.ownerBindingId && this.ownerAccount(provider, accountId, contactId)?.bindingId === source.ownerBindingId) return 'owner';
     // OneBot 的私聊入口只接受 friend 事件。群里的首次提及、曾经互动均不能证明好友关系。
     if (provider === 'onebot') return (!source.group || source.group.isFriend === true) ? 'contact' : 'noncontact';
+    if (provider === 'qqbot' && source.group) return 'contact';
+    if (provider === 'qqbot') {
+      const relationship = this.records.get(key('qqbot-friend', accountId, contactId));
+      return relationship?.kind === 'qqbot-friend' && relationship.friend && source.contactBindingId === relationship.bindingId ? 'contact' : 'noncontact';
+    }
     const binding = this.records.get(key('trusted-contact', provider, accountId, contactId));
     return binding?.kind === 'trusted-contact' && source.contactBindingId === binding.bindingId ? 'contact' : 'noncontact';
   }
@@ -219,11 +270,11 @@ export class DirectImRoutes {
     const peerId = directPeerId(provider, accountId, input.contactId);
     if (peerId === this.identity.ownerId || peerId === this.identity.agentId)
       throw new Error('Direct IM contact conflicts with the configured Host identity');
-    if (input.group && provider !== 'onebot') throw new Error('Unsupported IM group provider');
+    if (input.group && provider === 'feishu') throw new Error('Unsupported IM group provider');
     const locationId = input.group
-      ? qqGroupLocationId(accountId, input.conversationId)
+      ? qqGroupLocationId(accountId, input.conversationId, provider === 'qqbot')
       : key('chat', provider, accountId, input.conversationId, peerId);
-    const id = key('source', locationId, input.messageId);
+    const id = input.messageIndex ? key('source-index', locationId, input.messageIndex) : key('source', locationId, input.messageId);
     const service = this.communication;
     this.transactions.run(() => {
       const quoted = input.replyTo ? this.records.get(key('sent', locationId, input.replyTo)) : undefined;
@@ -236,10 +287,18 @@ export class DirectImRoutes {
       const ownerBindingId = source?.ownerBindingId ?? (senderWasOwner ? binding.bindingId : undefined);
       const privateOwner = !!ownerBindingId && !input.group;
       const senderId = privateOwner ? this.identity.ownerId : peerId;
-      const contactBinding = !source && provider === 'feishu' && !ownerBindingId
-        ? this.records.get(key('trusted-contact', provider, accountId, input.contactId)) : undefined;
-      const contactBindingId = contactBinding?.kind === 'trusted-contact' && Date.parse(input.occurredAt) > Date.parse(contactBinding.boundAt)
-        ? contactBinding.bindingId : undefined;
+      let contactBindingId: string | undefined;
+      if (!source && !input.group && !ownerBindingId) {
+        if (provider === 'feishu') {
+          const binding = this.records.get(key('trusted-contact', provider, accountId, input.contactId));
+          if (binding?.kind === 'trusted-contact' && Date.parse(input.occurredAt) > Date.parse(binding.boundAt))
+            contactBindingId = binding.bindingId;
+        } else if (provider === 'qqbot') {
+          const binding = this.records.get(key('qqbot-friend', accountId, input.contactId));
+          if (binding?.kind === 'qqbot-friend' && binding.friend && input.occurredAt >= binding.boundAt)
+            contactBindingId = binding.bindingId;
+        }
+      }
       // 同一物理私聊中的外部任务、主人指令和解绑前的审批各按原身份归属。
       const threadId = privateOwner ? key('owner-thread', locationId, ownerBindingId!) : locationId;
       let group = source?.group;
@@ -249,7 +308,7 @@ export class DirectImRoutes {
         const mentionedSelf = input.group.mentionedIds.includes(accountId);
         const repliedToSelf = input.group.repliedToSelf || !!(quoted && quoted.kind === 'sent');
         const previouslyInteracted = interaction?.kind === 'interaction' && input.occurredAt >= interaction.occurredAt;
-        if (!senderWasOwner && !input.group.isFriend && !previouslyInteracted && !mentionedSelf && !repliedToSelf) return;
+        if (provider === 'onebot' && !senderWasOwner && !input.group.isFriend && !previouslyInteracted && !mentionedSelf && !repliedToSelf) return;
         group = {
           accountId, groupId: input.conversationId, senderId: input.contactId,
           senderName: input.group.senderName, isFriend: input.group.isFriend,
@@ -278,7 +337,7 @@ export class DirectImRoutes {
         targetPeerIds: [...targets],
         createdAt: input.occurredAt, ...(replyTo ? { replyTo } : {}),
       };
-      // 平台群的公开受众由认证的 OneBot 事件提供。普通对端仍通过既有群成员核验。
+      // 群位置和发言者来自已核验的平台事件，公开受众随消息持久保存。
       if (group) service.receive(message, peerId);
       else this.accept(senderId, message);
       if (!source) this.records.save({
@@ -308,18 +367,25 @@ export class DirectImRoutes {
     const { address } = source;
     const transport = this.transports.get(key('account', address.provider, address.accountId));
     const textAttempt = key('attempt', message.id);
-    const files = address.provider === 'onebot' && !source.group ? this.replyFiles?.(message) ?? [] : [];
+    const files = address.provider !== 'feishu' && !source.group ? this.replyFiles?.(message) ?? [] : [];
     const duplicate = !!this.records.get(textAttempt) && files.every(file => {
       const prior = this.records.get(key('file-attempt', message.id, file.id));
       return prior?.kind === 'attempt' && !!prior.remoteId;
     });
-    const messageId = await this.sendOnce(textAttempt, () => {
+    let quoteId: string | undefined;
+    const messageId = await this.sendOnce(textAttempt, async () => {
       assertOwnerBinding();
       if (!transport) throw blocked('IM_ORIGINAL_ACCOUNT_UNAVAILABLE');
       const destination = source.ownerBindingId && !source.group && this.isCalendarPost?.(message)
-        ? { ...address, postToChat: true as const } : address;
-      return transport.send(destination, message.text, message.id);
-    }, remoteId => this.records.save({ id: key('sent', source.locationId, remoteId), kind: 'sent', localId: message.id }));
+        ? { ...address, postToChat: true as const } : this.replyDestination(address, textAttempt);
+      const receipt = await transport.send(destination, message.text, message.id);
+      if (typeof receipt === 'string') return receipt;
+      quoteId = receipt.quoteId;
+      return receipt.messageId;
+    }, remoteId => {
+      for (const reference of new Set([remoteId, quoteId].filter((value): value is string => !!value)))
+        this.records.save({ id: key('sent', source.locationId, reference), kind: 'sent', localId: message.id });
+    });
     const attachments: Array<{ artifactId: string; fileId: string }> = [];
     for (const file of files) {
       const fileAttempt = key('file-attempt', message.id, file.id);
@@ -333,7 +399,7 @@ export class DirectImRoutes {
         const fileId = await this.sendOnce(fileAttempt, () => {
           if (!transport?.sendFile || !bytes) throw blocked('IM_FILE_TRANSPORT_UNAVAILABLE');
           assertOwnerBinding();
-          return transport.sendFile(address, file.name, bytes);
+          return transport.sendFile(this.replyDestination(address, fileAttempt), file.name, bytes);
         });
         attachments.push({ artifactId: file.id, fileId });
       } catch (error) {
@@ -348,6 +414,22 @@ export class DirectImRoutes {
         ...(attachments.length && { attachments }) },
     };
   };
+
+  private replyDestination(address: Address, attemptId: string): DirectDestination {
+    if (address.provider !== 'qqbot') return address;
+    // QQ 对同一原消息的多份被动答复以 msg_seq 区分；重启或重试须复用已分配的序号。
+    return this.transactions.run(() => {
+      const id = key('qqbot-replies', address.accountId, address.kind ?? 'direct', address.conversationId, address.sourceMessageId);
+      const record = this.records.get(id);
+      const attempts = record?.kind === 'qqbot-replies' ? record.attempts : [];
+      let index = attempts.indexOf(attemptId);
+      if (index === -1) {
+        index = attempts.length;
+        this.records.save({ id, kind: 'qqbot-replies', attempts: [...attempts, attemptId] });
+      }
+      return { ...address, replySequence: index + 1 };
+    });
+  }
 
   private async sendOnce(attemptId: string, send: () => Promise<string>, onSent?: (remoteId: string) => void) {
     const prior = this.records.get(attemptId);

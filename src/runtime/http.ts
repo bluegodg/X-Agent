@@ -19,6 +19,7 @@ import { registerWorkspaceSyncRoutes } from './workspace-sync-http.js';
 import { workspaceObservationFields } from './adapters/execution/workspace-observation-schema.js';
 import { attachNodeControlSocket, type NodeControlApi, type OtherSocketUpgrade } from './node-control-socket.js';
 import type { OneBotDirectAdapter } from './adapters/communication/onebot.js';
+import type { QqBotAdapter } from './adapters/communication/qqbot.js';
 import type { Server } from 'node:http';
 
 const id = z.string().min(1).max(500);
@@ -32,12 +33,16 @@ const feishuContactAccount = z.object({
   provider: z.literal('feishu'), accountId: z.string().max(128).regex(/^cli_[a-zA-Z0-9_-]+$/),
   contactId: z.string().max(128).regex(/^ou_[a-zA-Z0-9_-]+$/),
 }).strict();
+const qqBotContactAccount = z.object({
+  provider: z.literal('qqbot'), accountId: z.string().regex(/^[1-9]\d{0,19}$/),
+  contactId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+}).strict();
 const imOwnerAccount = z.discriminatedUnion('provider', [
   z.object({
     provider: z.literal('onebot'), accountId: z.string().regex(/^[1-9]\d{0,19}$/),
     contactId: z.string().regex(/^[1-9]\d{0,19}$/),
   }).strict(),
-  feishuContactAccount,
+  feishuContactAccount, qqBotContactAccount,
 ]);
 const scope = z
   .object({
@@ -538,9 +543,11 @@ function failure(message: string, statusCode: number): Error {
   return Object.assign(new Error(message), { statusCode });
 }
 /** Transport boundary only: authentication, wire validation and public application calls. */
-export function createRuntimeHttp(api: RuntimeApi, token: string, login = new OwnerLogin(token), onebot?: Pick<OneBotDirectAdapter, 'handleUpgrade' | 'close'>) {
+export function createRuntimeHttp(api: RuntimeApi, token: string, login = new OwnerLogin(token),
+  onebot?: Pick<OneBotDirectAdapter, 'handleUpgrade' | 'close'>, qqbot?: Pick<QqBotAdapter, 'registerWebhook'>) {
   if (token.length < 16) throw new Error('Owner token must contain at least 16 characters');
   const server = Fastify({ logger: false, bodyLimit: 5_000_000 });
+  qqbot?.registerWebhook(server);
   const closeControl = attachRuntimeNodeControl(server.server, api, (request, socket, head) => {
     if (request.url !== '/v1/im/onebot/ws' || !onebot) return false;
     onebot.handleUpgrade(request, socket, head);
@@ -696,6 +703,10 @@ export function createRuntimeHttp(api: RuntimeApi, token: string, login = new Ow
     const account = feishuContactAccount.parse(request.params);
     const { trusted } = z.object({ trusted: z.boolean() }).strict().parse(request.body);
     return api.imOwnerAccounts.setTrustedContact(account, trusted);
+  });
+  server.post('/v1/owner/qqbot/friendship/:accountId/:contactId/refresh', { preHandler: owner }, async request => {
+    const { accountId, contactId } = qqBotContactAccount.omit({ provider: true }).parse(request.params);
+    return api.imOwnerAccounts.refreshQqFriendship(accountId, contactId);
   });
   server.post('/v1/coordinator/review', { preHandler: owner }, async (request) => {
     const body = z

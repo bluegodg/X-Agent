@@ -38,6 +38,76 @@ function queueReply(service: CommunicationService, source: CommunicationMessage)
 }
 
 describe('durable private IM routes', () => {
+  it('QQ 官方机器人的原消息序号跨重启复用，独立正文和附件各有平台回执', async () => {
+    const path = join(tmpdir(), 'qqbot-receipts-' + randomUUID() + '.sqlite');
+    let db = new KernelDatabase(path);
+    const files = () => [{ id: 'artifact', name: 'hello.py', read: async () => Buffer.from('print(1)') }];
+    let platformCalls = 0;
+    try {
+      let host = fixture(db, undefined, files);
+      const address = { ...input, conversationId: input.contactId };
+      host.routes.receive('qqbot', '10001', address);
+      const msg = host.service.listInbox()[0].message;
+      const peer = host.service.getPeer(msg.senderPeerId)!;
+      const reply = queueReply(host.service, msg);
+      host.routes.bind('qqbot', '10001', {
+        send: async destination => { expect(destination.replySequence).toBe(1); platformCalls++; return { messageId: 'accepted', quoteId: 'ref-index' }; },
+        sendFile: async destination => {
+          expect(destination.replySequence).toBe(2);
+          throw new CommunicationTransportError({ kind: 'retryable', code: 'QQBOT_TOKEN_UNAVAILABLE' });
+        },
+      });
+      await expect(host.routes.send(peer, reply)).rejects.toMatchObject({ kind: 'retryable' });
+      db.close();
+      db = new KernelDatabase(path);
+      host = fixture(db, undefined, files);
+      host.routes.bind('qqbot', '10001', {
+        send: async destination => { platformCalls++; expect(destination.replySequence).toBe(3); return 'accepted-next'; },
+        sendFile: async destination => { platformCalls++; return 'file-' + destination.replySequence; },
+      });
+      const retried = await host.routes.send(peer, reply);
+      expect(retried.transportReceipt).toEqual({ accountId: '10001', provider: 'qqbot', messageId: 'accepted',
+        attachments: [{ artifactId: 'artifact', fileId: 'file-2' }] });
+      const second = queueReply(host.service, msg);
+      expect((await host.routes.send(peer, second)).transportReceipt?.attachments?.[0].fileId).toBe('file-4');
+      await host.routes.send(peer, second);
+      expect(platformCalls).toBe(4);
+      host.routes.receive('qqbot', '10001', { ...address, messageId: '102', replyTo: 'ref-index', text: '收到' });
+      expect(host.service.listInbox().at(-1)?.message.replyTo).toBe(reply.id);
+    } finally { db.close(); rmSync(path, { force: true }); }
+  });
+
+  it('QQ 好友关系与主人绑定分开；慢查询不能覆盖其间到达的删除事件，重启不恢复旧授权', async () => {
+    const path = join(tmpdir(), 'qqbot-contacts-' + randomUUID() + '.sqlite');
+    let db = new KernelDatabase(path);
+    try {
+      let host = fixture(db);
+      const app = '10001';
+      const { contactId } = input;
+      const start = Date.now() - 5_000;
+      const at = (offset: number) => new Date(start + offset).toISOString();
+      host.routes.updateQqFriendship(app, contactId, true, at(0));
+      host.routes.receive('qqbot', app, { ...input, occurredAt: at(1000) });
+      const source = host.service.listInbox()[0].message;
+      const relation = () => host.routes.workRequester(source.id, source.location.id, source.senderPeerId);
+      expect(relation()).toBe('contact');
+      let resolve!: (friend: boolean) => void;
+      host.routes.bind('qqbot', app, { send: vi.fn(), isPlatformFriend: () => new Promise(done => { resolve = done; }) });
+      const check = host.routes.refreshQqFriendship(app, contactId);
+      host.routes.updateQqFriendship(app, contactId, false, at(2000));
+      resolve(true);
+      await check;
+      expect(relation()).toBe('noncontact');
+      db.close();
+      db = new KernelDatabase(path);
+      host = fixture(db);
+      host.routes.updateQqFriendship(app, contactId, true, at(0));
+      expect(host.routes.taskContacts()).toMatchObject([{ platformFriend: false, trusted: false }]);
+      host.routes.updateQqFriendship(app, contactId, true, at(3000));
+      expect(relation()).toBe('noncontact');
+      expect(host.routes.ownerAccounts().bindings).toEqual([]);
+    } finally { db.close(); rmSync(path, { force: true }); }
+  });
   it('按原消息、发言者和账号核实接单关系，群内主人仍按原群交付', async () => {
     const db = new KernelDatabase(':memory:');
     try {

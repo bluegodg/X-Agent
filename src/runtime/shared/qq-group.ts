@@ -16,7 +16,7 @@ export interface QqGroupContext {
 }
 
 const prefix = 'im-qq-group:';
-export const qqGroupLocationId = (accountId: string, groupId: string) =>
-  prefix + encodeURIComponent(accountId) + ':' + encodeURIComponent(groupId);
+export const qqGroupLocationId = (accountId: string, groupId: string, officialBot = false) =>
+  prefix + (officialBot ? 'qqbot:' : '') + encodeURIComponent(accountId) + ':' + encodeURIComponent(groupId);
 export const isQqGroupLocation = (location: MessageLocation | undefined) =>
   location?.kind === 'group' && location.id.startsWith(prefix);

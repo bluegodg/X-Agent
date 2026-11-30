@@ -16,7 +16,7 @@ describe('QQ 群聊从认证 WebSocket 到原群交付', () => {
     const root = await mkdtemp(join(tmpdir(), 'x-agent-qq-groups-'));
     const config = runtimeConfig({
       X_AGENT_ID: 'qq-group-test', X_AGENT_TOKEN: 'qq-groups-isolated-host-token',
-      X_AGENT_ONEBOT_SELF_ID: String(assistant), X_AGENT_ONEBOT_TOKEN: 'qq-groups-isolated-onebot-token',
+      X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: String(assistant), X_AGENT_ONEBOT_TOKEN: 'qq-groups-isolated-onebot-token',
       X_AGENT_NEXT_DATA_DIR: join(root, 'state'), X_AGENT_ACTIVATION_DIR: join(root, 'activation'),
       X_AGENT_READ_ROOT: join(root, 'input'),
     });

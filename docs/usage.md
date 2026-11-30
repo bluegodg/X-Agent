@@ -42,7 +42,18 @@ Worker 开始使用工作区后，文件会增量同步到常驻 Host，范围�
 ## 飞书与 QQ
 
 - **飞书私聊**：在自建应用中启用机器人和长连接，订阅 `im.message.receive_v1`，申请 `im:message.p2p_msg:readonly` 和 `im:message:send_as_bot` 权限，发布应用。在 Host 设置 `X_AGENT_FEISHU_APP_ID` 和 `X_AGENT_FEISHU_APP_SECRET`。
-- **QQ**：单独安装兼容 OneBot v11 的协议端（例如 NapCat），登录助手账号。在 Host 设置 `X_AGENT_ONEBOT_SELF_ID` 和至少 16 个字符的 `X_AGENT_ONEBOT_TOKEN`。协议端选反向 WebSocket Universal，填同一令牌和 `wss://你的域名/v1/im/onebot/ws`。代理需转发 WebSocket Upgrade、Authorization 和 X-Self-ID。
+- **QQ 官方机器人**使用云端 Host 接收 HTTPS 回调。按下面的步骤配置。
+
+1. 在 [QQ 开放平台](https://q.qq.com/) 创建机器人，在开发设置里取得 AppID 和 AppSecret。在运行 Host 的机器上，从项目根目录执行 `node scripts/configure-qqbot.ts`，按提示输入。密钥输入隐藏，默认写入本机的 `.env.next`；可用 `--output 路径` 指定实际部署文件。部署面板也可设置 `X_AGENT_QQ_BOT_APP_ID` 和 `X_AGENT_QQ_BOT_APP_SECRET`。加载配置后重启 Host，使用 Compose 时指定对应的环境文件。
+2. 让公网 HTTPS 反向代理把 `POST /v1/im/qqbot/webhook` 转给 Host，保留原始正文、`X-Bot-Appid`、`X-Signature-Timestamp` 和 `X-Signature-Ed25519`。在开放平台的事件订阅中填入完整的回调地址，例如 `https://你的域名:8443/v1/im/qqbot/webhook`，保存并验证。[事件订阅说明](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html)
+3. 订阅单聊消息、群 @ 消息，以及好友添加 `FRIEND_ADD` 和删除 `FRIEND_DEL`。要接收未 @ 的群聊，请在开放平台开启「接收所有消息」，并接收 `GROUP_MESSAGE_CREATE`。将测试账号和测试群加入机器人的沙箱范围，或使用已发布且已加入目标群的机器人。[消息收发与平台限制](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)
+4. 用自己的 QQ 私聊新机器人，在工作台「设置 → 账户与安全 → 主人的平台账号」选择刚发的消息并绑定。绑定按应用和平台 OpenID 生效。旧个人号绑定的数字 QQ 号不能用来推断机器人的主人。
+
+官方机器人收到的真人群消息在对应群内按联系人策略办理，群主和管理员也遵守同一规则。私聊依据 QQ 的加好友和删好友事件。接入前已有的好友可先私聊机器人，再由主人到「联系人与策略」点「核对 QQ 好友关系」。查询返回「无好友关系」才登记为非好友；关闭主动推送不会取消好友身份。未取得好友证据时，私聊按非联系人策略处理。[用户信息与好友关系](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_info.get.html)
+
+私聊交付支持正文和不超过 5 MiB 的授权文件，群内回复沿用群聊的公开受众和文本交付。QQ 可能限制被动回复的时间和次数，Host 只在拿到平台消息回执后确认发送。
+
+OneBot／NapCat 个人号实验仍可显式启用。设置 `X_AGENT_QQ_TRANSPORT=onebot`、`X_AGENT_ONEBOT_SELF_ID` 和至少 16 个字符的独立 `X_AGENT_ONEBOT_TOKEN`；协议端配置反向 WebSocket Universal、同一令牌和 `wss://你的域名/v1/im/onebot/ws`。代理转发 WebSocket Upgrade、Authorization 和 X-Self-ID。默认配置下，即使保留了旧凭据，Host 也不会接受 OneBot 连接。
 
 在「设置 → 联系人与策略」调整接单范围。通过主人私聊操作前，先在工作台绑定相应的主人身份。
 

@@ -25,7 +25,7 @@ import type { RuntimeTaskHistoryReader } from './task-history.js';
 import type { RuntimeMemoryFlow } from './memory.js';
 import type { FeedbackSink } from '../../kernel/shared/feedback.js';
 import type { NativePermissionContext, NativePermissionVerdict, NativeUiRequest } from './native-agent.js';
-import { renderQqReplyText } from '../shared/qq-reply-text.js';
+import { isQqPeer, renderQqReplyText } from '../shared/qq-reply-text.js';
 
 const common = { taskId: z.string().min(1), reason: z.string().min(1).max(2000) };
 const text = z.string().trim().min(1).max(10000);
@@ -143,7 +143,7 @@ export class CoordinatorFlow {
     if (!owner && (!source?.principal.verified || source.principal.kind !== 'human' || source.principal.id !== recipientId))
       throw new Error('缺少收件人的原始请求，无法审阅这份答复。');
     const channelPeer = source?.sourceRef.actorId ?? recipientId;
-    const channel = channelPeer.startsWith('im:onebot:') ? 'QQ' : channelPeer.startsWith('im:feishu:') ? '飞书'
+    const channel = isQqPeer(channelPeer) ? 'QQ' : channelPeer.startsWith('im:feishu:') ? '飞书'
       : source?.sourceRef.kind === 'authenticated-communication' ? '消息渠道' : '主人工作台';
     const key = 'reply-review:' + JSON.stringify([input.taskId, input.assignmentId, input.replyKey, recipientId, source?.id]);
     const result = await this.o.coordinator.run({

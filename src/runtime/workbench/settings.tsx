@@ -43,7 +43,7 @@ const titles: Record<SettingsSection, string> = {
 };
 
 const ownerImPath = '/v1/owner/im-accounts';
-const platformNames = {feishu: '飞书', onebot: 'QQ'};
+const platformNames = {feishu: '飞书', qqbot: 'QQ 官方机器人', onebot: 'QQ 个人号（OneBot）'};
 function accountPath(account: ImContactAccount) {
   return [account.provider, account.accountId, account.contactId].map(pathId).join('/');
 }

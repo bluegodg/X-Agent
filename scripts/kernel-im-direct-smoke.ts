@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -15,10 +15,11 @@ import { runtimeConfig } from '../src/runtime/config.js';
 import { createRuntimeHttp } from '../src/runtime/http.js';
 import { renderQqReplyText } from '../src/runtime/shared/qq-reply-text.js';
 
-// 真实 Router 模型和本机 Pi；隔离的 OneBot WS 对端、飞书 SDK 收件分派器与受控 API 响应。
-// pnpm smoke:im [onebot|feishu] [--chat|--identity|--file|--whoami|--owner|--owner-statement|--ask|--thanks]。
+// 真实 Router 模型和本机 Pi；QQ 官方签名回调、OneBot WS 或飞书 SDK 在隔离平台边界验证。
+// pnpm smoke:im [qqbot|onebot|feishu] [--group|--chat|--identity|--file|--whoami|--owner|--owner-statement|--ask|--thanks]。
 // --chat 与群聊冒烟使用同一句招呼。--owner-statement 使用已绑定的主人身份。
 const selection = process.argv[2];
+const groupExercise = process.argv[3] === '--group';
 const identityQuestion = process.argv[3] === '--identity';
 const fileRequest = process.argv[3] === '--file';
 const whoAmI = process.argv[3] === '--whoami';
@@ -28,9 +29,11 @@ const thanksAfterDelivery = process.argv[3] === '--thanks';
 const greeting = process.argv[3] === '--chat';
 const social = greeting || identityQuestion || ownerStatement || whoAmI;
 const ownerChat = process.argv[3] === '--owner' || ownerStatement;
-assert(!selection || ['onebot', 'feishu'].includes(selection), 'Expected onebot or feishu');
-assert(!process.argv[3] || fileRequest || social || ownerChat || askAcceptance || thanksAfterDelivery, 'Unknown private IM scenario');
-assert(!(fileRequest || whoAmI || thanksAfterDelivery) || selection === 'onebot', 'Use onebot for the QQ exercise');
+assert(!selection || ['qqbot', 'onebot', 'feishu'].includes(selection), 'Expected qqbot, onebot or feishu');
+assert(!groupExercise || selection === 'qqbot', 'Use qqbot for the official group exercise');
+assert(!process.argv[3] || groupExercise || fileRequest || social || ownerChat || askAcceptance || thanksAfterDelivery, 'Unknown IM scenario');
+assert(!(fileRequest || whoAmI) || selection === 'onebot' || selection === 'qqbot', 'Select a QQ adapter for this exercise');
+assert(!thanksAfterDelivery || selection === 'onebot', 'The follow-up exercise uses the OneBot test peer');
 assert(process.env.DEEPSEEK_API_KEY, 'Set the model provider credential before running');
 const root = resolve('.x-agent-next/verification', 'im-direct-' + Date.now());
 await mkdir(root, { recursive: true });
@@ -38,11 +41,11 @@ const exercise = async (provider: DirectProvider) => {
   const directory = join(root, provider);
   await mkdir(join(directory, 'input'), { recursive: true });
   const appId = 'cli_' + randomUUID().replaceAll('-', '').slice(0, 16);
-  const assistant = provider === 'onebot' ? '220000001' : appId;
-  const colleague = provider === 'onebot' ? '220000002' : 'ou_test_colleague';
-  const chat = provider === 'onebot' ? colleague : 'oc_test_direct';
-  const incomingId = provider === 'onebot' ? '501' : 'om_private_request';
-  const outgoingId = provider === 'onebot' ? '502' : 'om_private_result';
+  const assistant = provider === 'feishu' ? appId : '220000001';
+  const colleague = provider === 'onebot' ? '220000002' : provider === 'qqbot' ? 'OPENID_TEST_MEMBER' : 'ou_test_colleague';
+  const chat = groupExercise ? 'OPENID_TEST_GROUP' : provider === 'feishu' ? 'oc_test_direct' : colleague;
+  const incomingId = provider === 'onebot' ? '501' : provider === 'qqbot' ? 'ROBOT1.0_incoming' : 'om_private_request';
+  const outgoingId = provider === 'onebot' ? '502' : provider === 'qqbot' ? 'ROBOT1.0_outgoing' : 'om_private_result';
   const contact = directPeerId(provider, assistant, colleague);
   const reference = 'IM-' + randomUUID().slice(0, 8).toUpperCase();
   const prompt = fileRequest ? '你好，帮我写一个helloworld python文件。' : identityQuestion ? '你好呀，请问你是谁？'
@@ -65,13 +68,50 @@ const exercise = async (provider: DirectProvider) => {
     X_AGENT_PROVIDER: process.env.X_AGENT_PROVIDER || 'deepseek',
     X_AGENT_MODEL: process.env.X_AGENT_MODEL || 'deepseek-flash', X_AGENT_WORKER_HARNESS: 'pi',
     X_AGENT_CODEX_ENABLED: 'false', X_AGENT_CLAUDE_ENABLED: 'false', X_AGENT_DSH_ENABLED: 'false',
-    ...(provider === 'onebot' ? { X_AGENT_ONEBOT_SELF_ID: assistant, X_AGENT_ONEBOT_TOKEN: bridgeToken } :
+    ...(provider === 'qqbot' ? { X_AGENT_QQ_BOT_APP_ID: assistant, X_AGENT_QQ_BOT_APP_SECRET: bridgeToken.replaceAll('-', '') } :
+      provider === 'onebot' ? { X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: assistant, X_AGENT_ONEBOT_TOKEN: bridgeToken } :
       { X_AGENT_FEISHU_APP_ID: assistant, X_AGENT_FEISHU_APP_SECRET: randomUUID() }),
   });
   let dispatcher: EventDispatcher | undefined;
   let socket: WebSocket | undefined;
   let endpointError: string | undefined;
   const startedAt = new Date().toISOString();
+  if (provider === 'qqbot') {
+    const nativeFetch = globalThis.fetch;
+    mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin !== 'https://api.bot.qq.com') return nativeFetch(input, init);
+      if (url.pathname === '/app/getAppAccessToken') {
+        assert.deepEqual(JSON.parse(String(init?.body)), { appId: assistant, clientSecret: config.qqbot!.appSecret });
+        return Response.json({ access_token: 'controlled-access-token', expires_in: 7200 });
+      }
+      const base = '/v2/' + (groupExercise ? 'groups/' : 'users/') + chat;
+      assert.equal(new Headers(init?.headers).get('authorization'), 'QQBot controlled-access-token');
+      const body = JSON.parse(String(init?.body));
+      if (fileRequest && url.pathname === base + '/files') {
+        assert.equal(body.srv_send_msg, false);
+        assert.equal(body.file_type, 4);
+        receivedFile = Buffer.from(body.file_data, 'base64');
+        transfers.push({ name: body.file_name, contactId: colleague, fileId: 'official-file-receipt',
+          contentHash: createHash('sha256').update(receivedFile).digest('hex'), bytes: receivedFile.length });
+        actions.push('upload_file');
+        return Response.json({ file_info: 'isolated-file-info' });
+      }
+      assert.equal(url.pathname, base + '/messages');
+      assert.equal(body.msg_id, incomingId);
+      if (fileRequest && body.msg_type === 7) {
+        assert.equal(body.msg_seq, 2);
+        assert.equal(body.media.file_info, 'isolated-file-info');
+        actions.push('send_file');
+        return Response.json({ id: 'official-file-receipt' });
+      }
+      assert.equal(body.msg_seq, 1);
+      assert.equal(body.msg_type, 0);
+      actions.push('send_text');
+      received.push(body.content);
+      return Response.json({ id: outgoingId });
+    });
+  }
   if (provider === 'feishu') {
     // SDK 的鉴权输送和 HTTP 对端在此隔离，生产适配器仍负责解包、持久收件和构造回复请求。
     mock.method(WSClient.prototype, 'start', async (options: { eventDispatcher: EventDispatcher }) => {
@@ -94,13 +134,14 @@ const exercise = async (provider: DirectProvider) => {
   }
   const runtime = await createRuntime(config);
   const requester = ownerChat ? config.ownerId : contact;
-  const http = createRuntimeHttp(runtime.api, token, undefined, runtime.directIm.onebot);
+  const http = createRuntimeHttp(runtime.api, token, undefined, runtime.directIm.onebot, runtime.directIm.qqbot);
   const records = () => ({
     startedAt, at: new Date().toISOString(), channel: provider,
     provider: config.provider, model: config.model, realRouter: true,
     piStarted: runtime.services.tasks.list().some(task => runtime.services.execution.listExecutions(task.id).some(e => e.session?.harness === 'pi')),
     host: 'isolated Host', realImAccount: false, realColleagueClient: false,
-    endpoint: provider === 'feishu' ? 'official SDK with controlled WS/HTTP boundary' : 'loopback reverse WebSocket peer',
+    endpoint: provider === 'qqbot' ? 'signed loopback QQ webhook with controlled QQ API' :
+      provider === 'feishu' ? 'official SDK with controlled WS/HTTP boundary' : 'loopback reverse WebSocket peer',
     assistant, colleague, chat, incomingId, outgoingId, prompt, received,
     ...((fileRequest || whoAmI || askAcceptance) && { actions, decisionsTaken }),
     ...(fileRequest && { transfers, fileVerification }),
@@ -134,9 +175,29 @@ const exercise = async (provider: DirectProvider) => {
       assert.equal(bound.statusCode, 200);
       // OneBot 时间戳只到秒，使用明确晚于绑定的新来信。
       await delay(1001);
-    } else if (!social) runtime.api.setPolicy({ principalId: contact, action: 'request_task', effect: askAcceptance ? 'ask' : 'allow' });
+    } else if (!social && !groupExercise && (provider !== 'qqbot' || askAcceptance))
+      runtime.api.setPolicy({ principalId: contact, action: 'request_task', effect: askAcceptance ? 'ask' : 'allow' });
     const time = Date.now();
-    if (provider === 'onebot') {
+    if (provider === 'qqbot') {
+      const body = JSON.stringify({ op: 0, t: groupExercise ? 'GROUP_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE',
+        d: { id: incomingId, timestamp: new Date(time).toISOString(), content: prompt,
+          author: groupExercise ? { member_openid: colleague, bot: false } : { user_openid: colleague, bot: false },
+          ...(groupExercise && { group_openid: chat }) } });
+      const signingKey = createPrivateKey({ format: 'der', type: 'pkcs8', key: Buffer.concat([
+        Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(config.qqbot!.appSecret),
+      ]) });
+      const timestamp = String(Math.floor(time / 1000));
+      const submit = async (payload: string) => {
+        const headers = { 'content-type': 'application/json', 'x-bot-appid': assistant, 'x-signature-timestamp': timestamp,
+          'x-signature-ed25519': sign(null, Buffer.from(timestamp + payload), signingKey).toString('hex') };
+        const response = await fetch(http.listeningOrigin + '/v1/im/qqbot/webhook', { method: 'POST', headers, body: payload });
+        assert.deepEqual(await response.json(), { op: 12, d: 0 });
+      };
+      if (!groupExercise && !social && !ownerChat) await submit(JSON.stringify({ op: 0, t: 'FRIEND_ADD',
+        d: { openid: colleague, timestamp: Number(timestamp) - 1 } }));
+      await submit(body);
+      await submit(body);
+    } else if (provider === 'onebot') {
       const peer = new WebSocket(http.listeningOrigin.replace(/^http/, 'ws') + '/v1/im/onebot/ws', {
         headers: { Authorization: 'Bearer ' + bridgeToken, 'X-Self-ID': assistant, 'X-Client-Role': 'Universal' },
       });
@@ -288,7 +349,7 @@ const exercise = async (provider: DirectProvider) => {
     assert.equal(evidence.outbox[0].message.recipientPeerId, requester);
     assert.equal(evidence.outbox[0].state, 'delivered');
     if (fileRequest) {
-      assert.deepEqual(actions, ['send_private_msg', 'upload_private_file']);
+      assert.deepEqual(actions, provider === 'qqbot' ? ['send_text', 'upload_file', 'send_file'] : ['send_private_msg', 'upload_private_file']);
       assert.equal(transfers.length, 1);
       assert(receivedFile);
       assert.equal(task.result.artifacts.length, 1);
@@ -330,7 +391,7 @@ const exercise = async (provider: DirectProvider) => {
     const authorized = evidence.disclosures.find(plan => plan.id === evidence.outbox[0].id);
     assert.equal(authorized?.text, evidence.outbox[0].message.text);
     assert.deepEqual(received, [authorized?.text]);
-    assert.equal(received[0], provider === 'onebot' && !decision.verbatim
+    assert.equal(received[0], provider !== 'feishu' && !decision.verbatim
       ? renderQqReplyText(reviewed, task.result.artifacts.map(file => file.name))
       : reviewed);
     if (fileRequest) {
@@ -388,7 +449,7 @@ const exercise = async (provider: DirectProvider) => {
   }
 };
 console.log('Evidence: ' + root);
-for (const provider of (selection ? [selection as DirectProvider] : ['onebot', 'feishu'] as const)) {
+for (const provider of (selection ? [selection as DirectProvider] : ['qqbot', 'feishu'] as const)) {
   try {
     await exercise(provider);
     console.log(provider + ': passed');

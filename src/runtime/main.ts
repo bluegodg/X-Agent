@@ -19,12 +19,13 @@ export async function main() {
   });
   delete process.env.X_AGENT_OWNER_PASSWORD;
   delete process.env.X_AGENT_FEISHU_APP_SECRET;
+  delete process.env.X_AGENT_QQ_BOT_APP_SECRET;
   delete process.env.X_AGENT_ONEBOT_TOKEN;
   const runtime = await createRuntime(config).catch((error) => {
     login.close();
     throw error;
   });
-  const app = createRuntimeHttp(runtime.api, config.token, login, runtime.directIm.onebot);
+  const app = createRuntimeHttp(runtime.api, config.token, login, runtime.directIm.onebot, runtime.directIm.qqbot);
   let timer: NodeJS.Timeout | undefined;
   app.addHook('onClose', async () => {
     if (timer) clearInterval(timer);

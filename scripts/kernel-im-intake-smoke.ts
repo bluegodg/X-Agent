@@ -28,7 +28,7 @@ const config = runtimeConfig({
   X_AGENT_PI_AGENT_DIR: join(root, 'pi'), X_AGENT_PI_WORKSPACE_DIR: join(root, 'workspaces'),
   X_AGENT_PROVIDER: process.env.X_AGENT_PROVIDER || 'deepseek', X_AGENT_MODEL: process.env.X_AGENT_MODEL || 'deepseek-flash',
   X_AGENT_WORKER_HARNESS: 'pi', X_AGENT_DSH_ENABLED: 'false', X_AGENT_CODEX_ENABLED: 'false', X_AGENT_CLAUDE_ENABLED: 'false',
-  X_AGENT_FEISHU_APP_ID: appId, X_AGENT_FEISHU_APP_SECRET: randomUUID(), X_AGENT_ONEBOT_SELF_ID: assistantQQ, X_AGENT_ONEBOT_TOKEN: randomUUID(),
+  X_AGENT_FEISHU_APP_ID: appId, X_AGENT_FEISHU_APP_SECRET: randomUUID(), X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_ONEBOT_SELF_ID: assistantQQ, X_AGENT_ONEBOT_TOKEN: randomUUID(),
 });
 type Space = 'feishu' | 'onebot';
 type Person = 'owner' | 'contact' | 'noncontact';

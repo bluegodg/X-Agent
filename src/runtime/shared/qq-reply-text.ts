@@ -3,6 +3,8 @@ import { fromMarkdown, type CompileContext } from 'mdast-util-from-markdown';
 
 type MarkdownNode = Parameters<CompileContext['enter']>[0];
 
+export const isQqPeer = (id: string) => /^im:(qqbot|onebot):/.test(id);
+
 /** QQ 文本消息不渲染 Markdown。只改显示标记，代码及段落间的原文从源位置取回。 */
 export function renderQqReplyText(text: string, fileNames: readonly string[]): string {
   const files = fileNames.map(file => ({ path: file.replaceAll('\\', '/'), name: win32.basename(file) }));
