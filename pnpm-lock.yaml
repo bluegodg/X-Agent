@@ -38,6 +38,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
+      '@tencent-connect/qqbot-nodejs':
+        specifier: 1.0.6
+        version: 1.0.6
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -4276,6 +4279,18 @@ packages:
 
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
+
+  '@tencent-connect/qqbot-nodejs@1.0.6':
+    resolution: {integrity: sha512-tXrNvkMxvQV6dpbwd2wPH6w3J2B9dnqCGsjAEALldY5x4aS7ole74IDnNoJf7CGOqiXx4R60NwSbjFzeFmK7Ow==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      mpg123-decoder: ^1.0.3
+      silk-wasm: ^3.7.1
+    peerDependenciesMeta:
+      mpg123-decoder:
+        optional: true
+      silk-wasm:
+        optional: true
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -11479,6 +11494,13 @@ snapshots:
   '@standard-schema/spec@1.1.0': {}
 
   '@swc/helpers@0.5.24': {}
+
+  '@tencent-connect/qqbot-nodejs@1.0.6':
+    dependencies:
+      ws: 8.22.2
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@types/chai@5.2.3':
     dependencies:

@@ -25,7 +25,8 @@ const schema = z.object({
   nodeId: z.string(),
   hostWorkerEnabled: z.boolean().optional(),
   feishu: z.object({ appId: z.string().min(1).max(128), appSecret: z.string().min(1) }).optional(),
-  qqbot: z.object({ appId: z.string().regex(/^[1-9]\d{0,19}$/), appSecret: z.string().min(1).regex(/^\S+$/) }).optional(),
+  qqbot: z.object({ appId: z.string().regex(/^[1-9]\d{0,19}$/), appSecret: z.string().min(1).regex(/^\S+$/),
+    transport: z.enum(['webhook', 'websocket']).default('webhook') }).optional(),
   onebot: z.object({ selfId: z.string().regex(/^[1-9]\d{0,19}$/), token: z.string().min(16).regex(/^\S+$/) }).optional(),
   piProfilesFile: z.string().optional(),
   piProfileId: z.string().default('default'),
@@ -71,7 +72,7 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     feishu: env.X_AGENT_FEISHU_APP_ID || env.X_AGENT_FEISHU_APP_SECRET
       ? { appId: env.X_AGENT_FEISHU_APP_ID, appSecret: env.X_AGENT_FEISHU_APP_SECRET } : undefined,
     qqbot: qqTransport === 'official' && (env.X_AGENT_QQ_BOT_APP_ID || env.X_AGENT_QQ_BOT_APP_SECRET)
-      ? { appId: env.X_AGENT_QQ_BOT_APP_ID, appSecret: env.X_AGENT_QQ_BOT_APP_SECRET } : undefined,
+      ? { appId: env.X_AGENT_QQ_BOT_APP_ID, appSecret: env.X_AGENT_QQ_BOT_APP_SECRET, transport: env.X_AGENT_QQ_BOT_TRANSPORT } : undefined,
     onebot: qqTransport === 'onebot'
       ? { selfId: env.X_AGENT_ONEBOT_SELF_ID, token: env.X_AGENT_ONEBOT_TOKEN } : undefined,
     host,

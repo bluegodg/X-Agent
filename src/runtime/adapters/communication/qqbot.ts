@@ -1,8 +1,11 @@
-import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import {
+  gatewayPath, GatewayError, signValidationResponse, verifyWebhookSignature, type SessionPersistencePort,
+} from '@tencent-connect/qqbot-nodejs/protocol';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { CommunicationTransportError } from '../../../communication/index.js';
 import type { DirectDestination, DirectTransport, IncomingDirectMessage, ReceiveDirectMessage } from './direct-im.js';
+import { runQqBotGateway } from './qqbot-gateway.js';
 
 const apiOrigin = 'https://api.bot.qq.com';
 const openId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -54,23 +57,55 @@ function incoming(eventType: string, data: unknown, appId: string): IncomingDire
 }
 
 export class QqBotAdapter implements DirectTransport {
-  private readonly signingKey;
-  private readonly verificationKey;
+  private gateway?: { stop: AbortController; done: Promise<void> };
   private cachedToken?: { value: string; refreshAt: number };
   private refreshing?: Promise<string>;
 
-  constructor(private readonly config: { appId: string; appSecret: string }, private readonly receive: ReceiveDirectMessage,
+  constructor(private readonly config: { appId: string; appSecret: string; transport?: 'webhook' | 'websocket' }, private readonly receive: ReceiveDirectMessage,
     private readonly friendship: (contactId: string, friend: boolean, at: string) => void) {
-    // QQ 以填满 32 字节的 AppSecret 作为 Ed25519 种子。前缀是 PKCS#8 的 Ed25519 私钥头。
-    const secret = Buffer.from(config.appSecret);
-    if (!secret.length) throw new Error('QQ bot AppSecret is required');
-    const seed = Buffer.alloc(32).fill(secret);
-    this.signingKey = createPrivateKey({ format: 'der', type: 'pkcs8',
-      key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]) });
-    this.verificationKey = createPublicKey(this.signingKey);
+    if (!config.appSecret) throw new Error('QQ bot AppSecret is required');
+  }
+
+  start(session: SessionPersistencePort) {
+    if (this.config.transport !== 'websocket' || this.gateway) return;
+    const stop = new AbortController();
+    const { appId, appSecret } = this.config;
+    const done = runQqBotGateway({
+      account: { accountId: appId, appId, clientSecret: appSecret },
+      getAccessToken: () => this.token(),
+      clearTokenCache: () => { this.cachedToken = undefined; },
+      getGatewayUrl: async () => {
+        const { url } = await this.request(gatewayPath(), undefined, false);
+        if (typeof url !== 'string' || new URL(url).protocol !== 'wss:') throw fail('blocked', 'QQBOT_INVALID_GATEWAY');
+        return url;
+      },
+    }, session, (type, data) => this.dispatch(type, data), stop.signal).catch(error => {
+      console.error('QQ 官方机器人 WebSocket 已停止。', error instanceof GatewayError ? error.closeCode ?? error.code : '');
+    }).finally(() => { this.gateway = undefined; });
+    this.gateway = { stop, done };
+  }
+
+  async close() {
+    this.gateway?.stop.abort();
+    await this.gateway?.done;
+  }
+
+  private dispatch(type: string | undefined, data: unknown) {
+    if (type === 'FRIEND_ADD' || type === 'FRIEND_DEL') {
+      const event = friendEvent.safeParse(data);
+      if (!event.success) return false;
+      this.friendship(event.data.openid, type === 'FRIEND_ADD', new Date(event.data.timestamp * 1000).toISOString());
+    } else if (type && eventTypes.has(type)) {
+      let message;
+      try { message = incoming(type, data, this.config.appId); }
+      catch (error) { if (error instanceof z.ZodError) return false; throw error; }
+      if (message) this.receive(message);
+    }
+    return true;
   }
 
   registerWebhook(server: FastifyInstance) {
+    if (this.config.transport === 'websocket') return;
     server.register(async scope => {
       scope.removeContentTypeParser('application/json');
       scope.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
@@ -81,7 +116,7 @@ export class QqBotAdapter implements DirectTransport {
         const timestamp = request.headers['x-signature-timestamp'];
         const signed = typeof signature === 'string' && /^[0-9a-f]{128}$/i.test(signature) &&
           typeof timestamp === 'string' && /^\d{1,16}$/.test(timestamp) &&
-          verify(null, Buffer.concat([Buffer.from(timestamp), request.body]), this.verificationKey, Buffer.from(signature, 'hex'));
+          verifyWebhookSignature({ body: request.body, timestamp, signature, botSecret: this.config.appSecret });
         if ((signature !== undefined || timestamp !== undefined) && !signed) return reply.code(401).send();
         let payload;
         try {
@@ -92,25 +127,13 @@ export class QqBotAdapter implements DirectTransport {
           const challenge = validationChallenge.safeParse(payload.d);
           if (!challenge.success) return reply.code(400).send();
           const { event_ts, plain_token } = challenge.data;
-          return { plain_token, signature: sign(null, Buffer.from(event_ts + plain_token), this.signingKey).toString('hex') };
+          return signValidationResponse({ plainToken: plain_token, eventTs: event_ts, botSecret: this.config.appSecret });
         }
         if (!signed) return reply.code(401).send();
         if (payload.op === 1 && typeof payload.d === 'number') return { op: 11, d: payload.d };
         if (payload.op !== 0) return reply.code(400).send();
-        if (payload.t === 'FRIEND_ADD' || payload.t === 'FRIEND_DEL') {
-          const event = friendEvent.safeParse(payload.d);
-          if (!event.success) return reply.code(400).send();
-          try { this.friendship(event.data.openid, payload.t === 'FRIEND_ADD', new Date(event.data.timestamp * 1000).toISOString()); }
-          catch { return { op: 12, d: 1 }; }
-        } else if (payload.t && eventTypes.has(payload.t)) {
-          let message;
-          try { message = incoming(payload.t, payload.d, this.config.appId); }
-          catch { return reply.code(400).send(); }
-          if (message) {
-            try { this.receive(message); }
-            catch { return { op: 12, d: 1 }; }
-          }
-        }
+        try { if (!this.dispatch(payload.t, payload.d)) return reply.code(400).send(); }
+        catch { return { op: 12, d: 1 }; }
         return { op: 12, d: 0 };
       });
     });
@@ -150,7 +173,7 @@ export class QqBotAdapter implements DirectTransport {
         });
       } catch { throw publishes ? fail('blocked', 'QQBOT_SEND_UNCONFIRMED') : fail('retryable', 'QQBOT_API_UNAVAILABLE'); }
       const body = await response.json().catch(() => undefined) as {
-        code?: number; id?: string; file_info?: string; ext_info?: {ref_idx?: string}; username?: string; allow_proactive_msg?: boolean;
+        code?: number; id?: string; url?: string; file_info?: string; ext_info?: {ref_idx?: string}; username?: string; allow_proactive_msg?: boolean;
       } | undefined;
       if (response.status === 401 && body?.code !== 40184001 && attempt === 0) {
         if (this.cachedToken?.value === token) this.cachedToken = undefined;

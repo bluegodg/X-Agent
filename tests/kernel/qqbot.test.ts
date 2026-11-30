@@ -10,6 +10,7 @@ import { QqBotAdapter } from '../../src/runtime/adapters/communication/qqbot.js'
 import { runtimeConfig } from '../../src/runtime/config.js';
 import { createRuntime } from '../../src/runtime/composition.js';
 import { createRuntimeHttp } from '../../src/runtime/http.js';
+import { qqTestGateway } from '../helpers/qqbot-gateway.js';
 
 // QQ 开放平台公开的回调测试向量。
 const config = { appId: '11111111', appSecret: 'DG5g3B4j9X2KOErG' };
@@ -35,7 +36,9 @@ describe('QQ 官方机器人', () => {
       X_AGENT_ONEBOT_TOKEN: 'old-onebot-credential' };
     expect(runtimeConfig(env).onebot).toBeUndefined();
     expect(runtimeConfig({ ...env, X_AGENT_QQ_BOT_APP_ID: config.appId, X_AGENT_QQ_BOT_APP_SECRET: config.appSecret }))
-      .toMatchObject({ qqbot: config, onebot: undefined });
+      .toMatchObject({ qqbot: { ...config, transport: 'webhook' }, onebot: undefined });
+    expect(() => runtimeConfig({ ...env, X_AGENT_QQ_BOT_APP_ID: config.appId, X_AGENT_QQ_BOT_APP_SECRET: config.appSecret,
+      X_AGENT_QQ_BOT_TRANSPORT: 'unknown' })).toThrow();
     expect(runtimeConfig({ ...env, X_AGENT_QQ_TRANSPORT: 'onebot', X_AGENT_QQ_BOT_APP_ID: config.appId }))
       .toMatchObject({ onebot: { selfId: '501' }, qqbot: undefined });
     expect(() => runtimeConfig({ ...env, X_AGENT_QQ_BOT_APP_ID: config.appId })).toThrow();
@@ -104,10 +107,57 @@ describe('QQ 官方机器人', () => {
     await expect(adapter.send({ ...dest, conversationId: 'someone-else' }, '不能转送')).rejects.toMatchObject({ code: 'QQBOT_INVALID_DESTINATION' });
   });
 
-  it('经 Host 回调和现有 Router 派工，群成员可建任务，回复各归其会话；私聊主人仍需已有绑定', async () => {
+  it('网关从最后一次成功入库处续接，网络断线和 Host 重启也沿用这个位置', async () => {
+    const gateway = await qqTestGateway();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith('/app/getAppAccessToken')) return Response.json({ access_token: 'test-access', expires_in: 7200 });
+      expect(String(url)).toBe('https://api.bot.qq.com/gateway');
+      return Response.json({ url: gateway.url });
+    });
+    let saved: { sessionId: string; lastSeq: number | null } | null = null;
+    const session = {
+      load: () => saved,
+      save: (next: NonNullable<typeof saved>) => { saved = { ...next }; },
+      clear: () => { saved = null; },
+    };
+    let failOnce = true;
+    const received: string[] = [];
+    const make = () => new QqBotAdapter({ ...config, transport: 'websocket' }, message => {
+      if (message.messageId === 'retry' && failOnce) { failOnce = false; throw new Error('storage unavailable'); }
+      received.push(message.messageId);
+    }, vi.fn());
+    let adapter = make();
+    const checkHandshake = (index: number, op: number, seq?: number) => expect.poll(() => gateway.handshakes[index], { timeout: 7_000 })
+      .toMatchObject({ op, d: seq === undefined ? { intents: 1 << 25 } : { session_id: 'qq-test-session', seq } });
+    try {
+      adapter.start(session);
+      await checkHandshake(0, 2);
+      gateway.send(event('C2C_MESSAGE_CREATE', 'alice', '一', 'first'));
+      await gateway.flush();
+      const retry = event('C2C_MESSAGE_CREATE', 'alice', '二', 'retry');
+      gateway.send(retry);
+      await checkHandshake(1, 6, 2);
+      gateway.send({ ...retry, s: 3 });
+      await gateway.flush();
+      expect(received).toEqual(['first', 'retry']);
+      gateway.disconnect();
+      await checkHandshake(2, 6, 3);
+      await adapter.close();
+      adapter = make();
+      adapter.start(session);
+      await checkHandshake(3, 6, 3);
+      gateway.send({ op: 9, d: false });
+      await checkHandshake(4, 2);
+      gateway.send(event('GROUP_AT_MESSAGE_CREATE', 'bob', '三', 'last', 'group-c'));
+      await gateway.flush();
+      expect(received).toEqual(['first', 'retry', 'last']);
+    } finally { await adapter.close(); await gateway.close(); }
+  }, 20_000);
+
+  it.each(['webhook', 'websocket'] as const)('经 Host %s 收件和 Router 派工，按身份办事，回复各归其会话', async transport => {
     const root = await mkdtemp(join(tmpdir(), 'xagent-official-qq-'));
     const settings = runtimeConfig({ X_AGENT_QQ_BOT_APP_ID: config.appId, X_AGENT_QQ_BOT_APP_SECRET: config.appSecret,
-      X_AGENT_TOKEN: 'qqbot-isolated-owner-token', X_AGENT_NEXT_DATA_DIR: join(root, 'state'),
+      X_AGENT_TOKEN: 'qqbot-isolated-owner-token', X_AGENT_QQ_BOT_TRANSPORT: transport, X_AGENT_NEXT_DATA_DIR: join(root, 'state'),
       X_AGENT_READ_ROOT: join(root, 'input'), X_AGENT_ACTIVATION_DIR: join(root, 'activation') });
     const observed: Array<{ text: string; principal: { kind: string }; location: { kind: string } }> = [];
     const router: CoordinatorDriver = {
@@ -146,12 +196,14 @@ describe('QQ 官方机器人', () => {
     const runtime = await createRuntime(settings, { coordinatorDriver: router, worker: () => worker });
     const http = createRuntimeHttp(runtime.api, settings.token, undefined, runtime.directIm.onebot, runtime.directIm.qqbot);
     const origin = await http.listen({ host: '127.0.0.1', port: 0 });
+    const gateway = transport === 'websocket' ? await qqTestGateway() : undefined;
     const nativeFetch = globalThis.fetch;
     const sent: Array<{ path: string; content: string; msg_id: string; msg_seq: number }> = [];
     let userInfo = Response.json({ username: '测试者', allow_proactive_msg: false });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
       if (!String(url).startsWith('https://api.bot.qq.com/')) return nativeFetch(url, options);
       if (String(url).endsWith('/app/getAppAccessToken')) return Response.json({ access_token: 'mock-platform-token', expires_in: 7200 });
+      if (String(url).endsWith('/gateway') && gateway) return Response.json({ url: gateway.url });
       if (String(url).endsWith('/v2/users/alice/info')) {
         expect(options?.method).toBe('GET');
         return userInfo.clone();
@@ -160,6 +212,11 @@ describe('QQ 官方机器人', () => {
       return Response.json({ id: 'confirmed-' + sent.length, ext_info: { ref_idx: 'quoted-' + sent.length } });
     });
     const submit = async (input: {op: number; t: string; d: unknown}) => {
+      if (gateway) {
+        gateway.send(input);
+        await gateway.flush();
+        return;
+      }
       const body = JSON.stringify(input);
       const response = await nativeFetch(origin + webhook, { method: 'POST', headers: signedHeaders(body), body });
       expect(await response.json()).toEqual({ op: 12, d: 0 });
@@ -167,6 +224,11 @@ describe('QQ 官方机器人', () => {
     const tick = async () => { await runtime.api.tick(); await runtime.services.operations.drain(); };
     const untilSent = async (id: string) => expect.poll(async () => { await tick(); return sent.some(row => row.msg_id === id); }).toBe(true);
     try {
+      await runtime.directIm.start();
+      if (gateway) {
+        await expect.poll(() => gateway.handshakes[0]).toMatchObject({ op: 2, d: { token: 'QQBot mock-platform-token', intents: 1 << 25 } });
+        expect((await http.inject({ method: 'POST', url: webhook, payload: {} })).statusCode).toBe(404);
+      }
       const work = event('GROUP_MESSAGE_CREATE', 'alice', '整理议程', 'work', 'books');
       await submit(work);
       await submit(work);
@@ -229,6 +291,6 @@ describe('QQ 官方机器人', () => {
       expect(sent).toHaveLength(7);
       expect(runtime.services.communication.listOutbox().every(record => record.state === 'delivered' &&
         record.transportReceipt?.provider === 'qqbot')).toBe(true);
-    } finally { await http.close(); await runtime.api.close(); await rm(root, { recursive: true, force: true }); }
+    } finally { await http.close(); await runtime.api.close(); await gateway?.close(); await rm(root, { recursive: true, force: true }); }
   }, 25_000);
 });

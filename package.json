@@ -55,6 +55,7 @@
     "@larksuiteoapi/node-sdk": "1.77.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
+    "@tencent-connect/qqbot-nodejs": "1.0.6",
     "fastify": "5.12.8",
     "lucide-react": "1.81.0",
     "mdast-util-from-markdown": "2.1.0",

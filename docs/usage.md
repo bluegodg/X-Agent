@@ -42,10 +42,14 @@ Worker 开始使用工作区后，文件会增量同步到常驻 Host，范围�
 ## 飞书与 QQ
 
 - **飞书私聊**：在自建应用中启用机器人和长连接，订阅 `im.message.receive_v1`，申请 `im:message.p2p_msg:readonly` 和 `im:message:send_as_bot` 权限，发布应用。在 Host 设置 `X_AGENT_FEISHU_APP_ID` 和 `X_AGENT_FEISHU_APP_SECRET`。
-- **QQ 官方机器人**使用云端 Host 接收 HTTPS 回调。按下面的步骤配置。
+- **QQ 官方机器人**可通过 WebSocket 长连接或 Webhook 接收事件。两种方式都通过腾讯 HTTPS 接口回复到原私聊或原群。
 
 1. 在 [QQ 开放平台](https://q.qq.com/) 创建机器人，在开发设置里取得 AppID 和 AppSecret。在运行 Host 的机器上，从项目根目录执行 `node scripts/configure-qqbot.ts`，按提示输入。密钥输入隐藏，默认写入本机的 `.env.next`；可用 `--output 路径` 指定实际部署文件。部署面板也可设置 `X_AGENT_QQ_BOT_APP_ID` 和 `X_AGENT_QQ_BOT_APP_SECRET`。加载配置后重启 Host，使用 Compose 时指定对应的环境文件。
-2. 让公网 HTTPS 反向代理把 `POST /v1/im/qqbot/webhook` 转给 Host，保留原始正文、`X-Bot-Appid`、`X-Signature-Timestamp` 和 `X-Signature-Ed25519`。在开放平台的事件订阅中填入完整的回调地址，例如 `https://你的域名:8443/v1/im/qqbot/webhook`，保存并验证。[事件订阅说明](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html)
+2. 在 Host 和开放平台选择同一种接收方式。
+
+   - **WebSocket** 适合内网主机。执行配置脚本时加 `--transport websocket`，或设置 `X_AGENT_QQ_BOT_TRANSPORT=websocket`。在平台选择 WebSocket。Host 主动连接腾讯，日志显示“QQ 官方机器人 WebSocket 已就绪”后即可收信。续传位置按机器人账号保存在 Host 数据库中，短暂断线或重启后由腾讯 SDK 尝试续接，网关会话过期后重新鉴权。
+   - **Webhook** 是已有部署的默认值。让公网 HTTPS 反向代理把 `POST /v1/im/qqbot/webhook` 转给 Host，保留原始正文、`X-Bot-Appid`、`X-Signature-Timestamp` 和 `X-Signature-Ed25519`。在开放平台填入完整的回调地址，例如 `https://你的域名:8443/v1/im/qqbot/webhook`，保存并验证。[腾讯事件订阅说明](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html)
+
 3. 订阅单聊消息、群 @ 消息，以及好友添加 `FRIEND_ADD` 和删除 `FRIEND_DEL`。要接收未 @ 的群聊，请在开放平台开启「接收所有消息」，并接收 `GROUP_MESSAGE_CREATE`。将测试账号和测试群加入机器人的沙箱范围，或使用已发布且已加入目标群的机器人。[消息收发与平台限制](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)
 4. 用自己的 QQ 私聊新机器人，在工作台「设置 → 账户与安全 → 主人的平台账号」选择刚发的消息并绑定。绑定按应用和平台 OpenID 生效。旧个人号绑定的数字 QQ 号不能用来推断机器人的主人。
 

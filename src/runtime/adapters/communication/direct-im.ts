@@ -56,6 +56,7 @@ export type DirectRecord = Entity & (
   | ({ kind: 'owner-account' } & OwnerAccountBinding)
   | ({ kind: 'trusted-contact' } & ImContactAccount & { boundAt: string; bindingId: string })
   | { kind: 'qqbot-friend'; accountId: string; contactId: string; friend: boolean; at: string; boundAt: string; bindingId: string }
+  | { kind: 'qqbot-gateway'; sessionId: string; lastSeq: number | null }
   | { kind: 'attempt'; remoteId?: string }
   | { kind: 'qqbot-replies'; attempts: string[] }
   | { kind: 'sent'; localId: string }
@@ -132,6 +133,19 @@ export class DirectImRoutes {
   unbindOwnerAccount({ provider, accountId, contactId }: ImContactAccount) {
     this.records.delete(key('owner-account', provider, accountId, contactId));
     return { ok: true };
+  }
+
+  qqGatewaySession(accountId: string) {
+    const id = key('qqbot-gateway', accountId);
+    return {
+      load: () => {
+        const row = this.records.get(id);
+        return row?.kind === 'qqbot-gateway' ? { sessionId: row.sessionId, lastSeq: row.lastSeq } : null;
+      },
+      save: (session: { sessionId: string; lastSeq: number | null }) =>
+        this.records.save({ id, kind: 'qqbot-gateway', ...session }),
+      clear: () => this.records.delete(id),
+    };
   }
 
   updateQqFriendship(accountId: string, contactId: string, friend: boolean, at: string) {

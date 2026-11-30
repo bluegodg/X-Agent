@@ -22,7 +22,10 @@ export async function directChannels(
   if (qqbot && bot) routes.bind('qqbot', bot.appId, qqbot);
   return {
     onebot, qqbot,
-    start: async () => { await feishu?.start(); },
-    close: async () => { onebot?.close(); await feishu?.close(); },
+    start: async () => {
+      if (bot?.transport === 'websocket') qqbot?.start(routes.qqGatewaySession(bot.appId));
+      await feishu?.start();
+    },
+    close: async () => { onebot?.close(); await Promise.all([qqbot?.close(), feishu?.close()]); },
   };
 }
