@@ -1,4 +1,5 @@
 import type { Clock, Entity, IdGenerator, Principal, Repository, UnitOfWork } from '../shared/ports.js';
+import type { AgendaTrigger } from './agenda.js';
 
 export interface CoordinatorTool {
   name: string;
@@ -47,6 +48,8 @@ export interface CoordinatorTurn extends Entity {
   completedAt?: string;
 }
 export interface CoordinatorEvent extends Entity {
+  goalId?: string;
+  agendaTriggers?: AgendaTrigger[];
   summary?: string;
   eventKey: string;
   sequence: number;
@@ -77,6 +80,8 @@ export type CoordinationAction =
 export interface CoordinationProposal {
   summary: string;
   actions: CoordinationAction[];
+  agendaActions?: import('./agenda.js').AgendaChoice[];
+  ideas?: import('./agenda.js').AgendaIdea[];
 }
 export interface CoordinatorActionRecord extends Entity {
   actionKey: string;

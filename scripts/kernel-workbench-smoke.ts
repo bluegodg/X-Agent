@@ -1081,6 +1081,18 @@ try {
   );
   await submit('#recall-form', { query: '报告' });
   await has('saved memory returned by recall', '#recall-result', memoryText);
+  await clickText('nav.settings-navigation button', '主动观察');
+  await clickText('.settings-content summary', '添加目标或承诺');
+  const agendaTitle = '私下留意读书会材料';
+  await submit('#agenda-goal-form', { title: agendaTitle, success: '新材料到达时在私人议程形成摘录' });
+  const agendaGoal = await wait('private goal saved by the owner form', async () =>
+    runtime.services.agenda.goals().find(goal => goal.title === agendaTitle));
+  assert.equal(agendaGoal.allowWork,false);
+  assert.equal(agendaGoal.communication,'private');
+  await clickText('.settings-content summary',agendaTitle+' · 进行中');
+  await clickText('.settings-content .record button','停止关注');
+  await wait('stop follows the original goal', async()=>runtime.services.agenda.goal(agendaGoal.id)?.status==='cancelled' || undefined);
+  checks.workAgenda = { privateByDefault:true, createdAndCancelledThroughWorkbench:true };
   await clickText('nav.settings-navigation button', '联系人与策略');
   const intakeForm = '#task-intake-form';
   await shown('task intake settings', intakeForm);

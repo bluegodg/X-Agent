@@ -28,10 +28,13 @@ import type { FeedbackSink } from '../../kernel/shared/feedback.js';
 import { describeCalendarSchedule, type CalendarSchedule } from '../../kernel/shared/calendar.js';
 
 export interface InformationFlowOptions {
+  updateAgenda?(info: Information,change: import('../../kernel/decision/index.js').OwnerAgendaChange):{goalId:string;text:string};
+  ownerQuote?(info: Information): RoutingConversation['ownerQuote'];
   agentManagement?: Pick<RouterAgentManagement, 'has' | 'stage' | 'finish'>;
   groupContext?(info: Information): Extract<RoutingConversation, { kind: 'group' }>['group'] | undefined;
   recentTaskReplies?(info: Information): string[];
   isCurrentOwnerSource?(info: Information): boolean;
+  observationCurrent?(info: Information): boolean;
   registerCalendar?(sourceInformationId: string, schedule: CalendarSchedule, instruction: string): boolean;
   ownerWorkspace?: {
     select(text:string,id?:string,nodeId?:string): {workspace:{id:string;nodeId:string};reason:string} | undefined;
@@ -67,6 +70,11 @@ export class InformationFlow {
   constructor(private options: InformationFlowOptions) {}
 
   private sourceStillCurrent(info: Information): boolean {
+    if (info.watchOrigin && this.options.observationCurrent?.(info) === false) {
+      if (this.options.information.get(info.id).status === 'received')
+        this.options.information.recordDisposition(info.id,'stale_observation','观察已被替换、停用或撤销访问。');
+      return false;
+    }
     if (this.options.isCurrentOwnerSource?.(info) !== false) return true;
     const current = this.options.information.get(info.id);
     if (current.status === 'received' && (current.routeRevision ?? 1) === (info.routeRevision ?? 1))
@@ -95,6 +103,7 @@ export class InformationFlow {
   createOwnerTask(
     owner: Principal,
     input: Parameters<RuntimeApi['createTask']>[0],
+    sourceRef?: InformationInput['sourceRef'],
   ) {
     const { uow, tasks, information, authorization } = this.options;
     return uow.run(() => {
@@ -103,6 +112,7 @@ export class InformationFlow {
         sourceId: input.sourceId,
         text: input.text,
         threadId: input.threadId,
+        sourceRef,
       });
       const scope = authorization(owner);
       const workspace = this.options.ownerWorkspace?.select(input.text,input.workspaceId,input.nodeId);
@@ -169,7 +179,7 @@ export class InformationFlow {
           }
         }
         this.options.learning.suggestInformation(received.information);
-        if (!group && !this.options.ownerWorkspace?.candidate(received.information) &&
+        if (!group && !received.information.watchOrigin && !this.options.ownerWorkspace?.candidate(received.information) &&
             !this.options.decisions.canAnswerWorkerStatus(received.information))
           this.deliverReferences(received.information);
         this.enqueueDecision(received.information);
@@ -367,6 +377,8 @@ export class InformationFlow {
     const publicOwner = info.principal.kind === 'owner' && info.location.kind === 'group';
     const workAuthorization = o.authorization(info.principal, group || publicOwner ? info.location.audienceIds : undefined);
     const conversation = !route.explicitWorkReference ? routingConversation(info, o.identity, group) : undefined;
+    if (conversation?.kind === 'direct' && info.principal.kind === 'owner')
+      conversation.ownerQuote = o.ownerQuote?.(info);
     if (conversation && info.calendarOrigin) {
       const { occurrenceAt, timeZone } = info.calendarOrigin;
       const day = Temporal.Instant.from(occurrenceAt).toZonedDateTimeISO(timeZone).toPlainDate();
@@ -399,7 +411,11 @@ export class InformationFlow {
       if (replies?.length) conversation.recentReplies = replies;
     }
     let proposal: DecisionProposal;
-    if (route.kind === 'attach') {
+    if (route.kind === 'attach' && info.watchOrigin) {
+      proposal = await o.decisions.assessSubscribedObservation(info,route.candidates.find(task => task.id === route.taskId)!,workAuthorization);
+      const current = o.information.route(id);
+      if (current.kind !== 'attach' || current.taskId !== route.taskId) throw new Error('观察的工作订阅已变更，需要按当前事实重新判断。');
+    } else if (route.kind === 'attach') {
       const { conversationAnswer, workerStatusAnswer, ...delivery } = await o.decisions.delivery(
         info, route.candidates.find(task => task.id === route.taskId)!, workAuthorization, conversation);
       proposal = conversationAnswer ?? (workerStatusAnswer ? { action: 'worker_status', ...workerStatusAnswer }
@@ -408,6 +424,16 @@ export class InformationFlow {
       proposal = await o.decisions.propose(info, route.candidates, workAuthorization, conversation);
     }
     if (!this.sourceStillCurrent(info)) return;
+    if (proposal.action === 'reference' && info.watchOrigin) {
+      o.uow.run(() => {
+        if (!this.isCurrentRequest(id,revision)) return;
+        if (proposal.taskId) this.reference(proposal.taskId,{informationId:id},proposal.reason);
+        else o.information.recordDisposition(id,'resource',proposal.reason);
+        this.deliverReferences(info);
+        o.onRouting?.({ informationId:id,kind:'reference',taskId:proposal.taskId,reason:proposal.reason });
+      });
+      return;
+    }
     if (proposal.action === 'manage_agents') {
       if (!o.agentManagement || !proposal.changes?.length) throw new Error('Missing prepared Agent settings');
       o.agentManagement.stage(id, revision, proposal.changes);
@@ -415,13 +441,20 @@ export class InformationFlow {
       return;
     }
     if (proposal.action === 'reply' || proposal.action === 'silent' || proposal.action === 'worker_status' ||
-        proposal.action === 'schedule_recurring') {
+        proposal.action === 'schedule_recurring' || proposal.action === 'update_agenda') {
       o.uow.run(() => {
         const current = o.information.get(id);
         if (current.status !== 'received' || (current.routeRevision ?? 1) !== revision) return;
         if (proposal.action === 'silent') o.information.recordDisposition(id, 'ignore', proposal.reason);
         else {
           let text = proposal.text;
+          let agendaGoalId: string | undefined;
+          if (proposal.action === 'update_agenda') {
+            if (!proposal.change || !o.updateAgenda) throw new Error('议程变更信息不完整。');
+            const confirmation = o.updateAgenda(info,proposal.change);
+            text = confirmation.text;
+            agendaGoalId = confirmation.goalId;
+          }
           if (proposal.action === 'schedule_recurring') {
             if (!proposal.schedule || !proposal.instruction) throw new Error('Incomplete calendar action');
             const saved = o.registerCalendar?.(id, proposal.schedule, proposal.instruction);
@@ -429,7 +462,7 @@ export class InformationFlow {
               ? `已记下。${describeCalendarSchedule(proposal.schedule)}执行「${proposal.instruction}」，结果发回这个私聊。`
               : '只有已绑定的主人可以在自己的私聊中安排定时任务。';
           }
-          const reply = o.information.recordConversationReply(id, proposal.reason, text!);
+          const reply = o.information.recordConversationReply(id, proposal.reason, text!, agendaGoalId);
           o.notifyConversationReply?.(reply);
         }
         o.onRouting?.({ informationId: id, kind: proposal.action, reason: proposal.reason });
@@ -647,7 +680,7 @@ export class InformationFlow {
   }
 }
 
-/** Bounded readonly K adapter for R. Sources are content addressed and retain actor provenance. */
+/** Reads authorized context and keeps the source and content identity of each document. */
 export class ConnectorContextReader implements ContextReader {
   constructor(
     private connector: ContextConnector,
@@ -675,17 +708,34 @@ export class ConnectorContextReader implements ContextReader {
   async query(query: string, authorization: AuthorizationScope): Promise<ContextDocument[]> {
     if (/^https?:\/\//.test(query)) return [await this.read(query, authorization)];
     const documents: ContextDocument[] = [];
-    const paths = await this.connector.list('.', authorization);
-    for (const path of paths.slice(0, 50)) {
-      try {
-        const doc = await this.read(`files:inbox/${path}`, authorization);
-        if (!query || `${path}\n${doc.text}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-          documents.push(doc);
-      } catch {
-        /* Directories and unreadable entries are not invented as evidence. */
-      }
+    for await (const entry of this.scanFiles(query, authorization, 50)) {
+      if (entry.document) documents.push(entry.document);
       if (documents.length === 8) break;
     }
     return documents;
+  }
+  async *scanFiles(
+    query: string,
+    authorization: AuthorizationScope,
+    limit = Infinity,
+  ): AsyncGenerator<{ resource: string; document?: ContextDocument; unreadable?: true }> {
+    const paths = await this.connector.list('.', authorization, limit);
+    const needle = query.toLocaleLowerCase();
+    for (const path of paths) {
+      if (path.endsWith('/')) continue;
+      const resource = 'files:inbox/' + path;
+      try {
+        const document = await this.read(resource, authorization);
+        yield {
+          resource,
+          document:
+            !needle || (path + '\n' + document.text).toLocaleLowerCase().includes(needle)
+              ? document
+              : undefined,
+        };
+      } catch {
+        yield { resource, unreadable: true };
+      }
+    }
   }
 }

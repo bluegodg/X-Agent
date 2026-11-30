@@ -19,6 +19,8 @@ export interface Information extends Entity {
   kind: 'message' | 'observation';
   /** The authenticated private instruction authorizing this timer occurrence. */
   calendarOrigin?: { informationId: string; occurrenceAt: string; timeZone: string };
+  watchOrigin?: { watchId: string; generation: number };
+  observationInvalidated?: true;
   location: MessageLocation;
   taskRef?: string;
   replyTo?: string;
@@ -30,6 +32,8 @@ export interface Information extends Entity {
   status: 'received' | 'bound' | 'reference' | 'ignored' | 'deferred' | 'clarify' | 'resource' | 'reply_queued' | 'answered';
   /** Answer chosen for the originating conversation. Actual transport receipts belong to communication. */
   replyText?: string;
+  /** 这份主人确认实际提交的工作议程目标。 */
+  replyAgendaGoalId?: string;
   answeredAt?: string;
   taskId?: string;
   decisionReason?: string;
@@ -52,6 +56,7 @@ export function isPrivateOwnerMessage(info: Information, { ownerId, agentId }: I
     [...info.location.audienceIds, ...info.location.targetIds].every(id => id === ownerId || id === agentId);
 }
 export interface InformationInput {
+  watchOrigin?: Information['watchOrigin'];
   calendarOrigin?: Information['calendarOrigin'];
   principal: Principal;
   sourceId: string;

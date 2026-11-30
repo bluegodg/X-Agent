@@ -11,6 +11,8 @@ import {
 } from '../kernel/coordinator/index.js';
 import { PiPersistentCoordinatorDriver } from './adapters/persistent-coordinator-model.js';
 import { CoordinatorFlow } from './flows/coordinator.js';
+import { WorkAgenda } from '../kernel/coordinator/agenda.js';
+import { WorkAgendaFlow } from './flows/work-agenda.js';
 import { KernelDatabase } from './storage/database.js';
 import { acquireActivation } from './activation.js';
 import { FULL_SIMPLIFICATION_VERSION, materializePiProfiles, upgradeKernelProtocol } from './upgrade.js';
@@ -252,6 +254,7 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     workRelationship,
     feedback,
     onReport: (report) => coordinatorFlow?.capture(report),
+    onWorkFact:(taskId,key) => agenda.capture(taskId,key),
     artifactReplyDelivered: (taskId, result, notificationId) =>
       communicationFlow.artifactReplyDelivered(taskId, result, notificationId),
     defaultHarness,
@@ -685,6 +688,7 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     model: overrides.decision ?? models.decision,
     readWorkerStatus: filter => readWorkerStatus(execution, tasks, filter),
     ownerAgentManagement: () => agentManagement.forTurn(),
+    ownerAgenda: goal => agenda.ownerAccess(goal),
     context,
     memory: { recall: (input) => memoryFlow.routerRecall(input) },
     identity,
@@ -751,6 +755,21 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     ids,
     ownerId: identity.ownerId,
   });
+  const agenda: WorkAgendaFlow = new WorkAgendaFlow(new WorkAgenda({
+    goals:db.repository('agenda_goals'), steps:db.repository('agenda_steps'), schedule:db.repository('metadata'),
+    clock, uow:db, ownerId:identity.ownerId,
+    onFeedback:goal => coordinator.enqueue({kind:'agenda_fact',eventKey:`agenda:goal:${goal.id}:${goal.revision}`,goalId:goal.id}),
+  }), {
+    coordinator, tasks, execution, communication:() => communicationFlow, clock, owner, agentId:identity.agentId, hash:digest,
+    createTask:(text,sourceId,sourceRef,criteria) => informationFlow.createOwnerTask(owner,{ text, sourceId, threadId:sourceId, criteria },sourceRef),
+    addInput:(taskId,text,sourceId,sourceRef) => {
+      const received = information.receive({ principal:owner,taskRef:taskId,threadId:tasks.get(taskId).threadId,sourceId,sourceRef,text });
+      const input = tasks.addInput(taskId,owner,received.information.id,text);
+      information.bind(received.information.id,taskId,{ subscribe:false,inputId:input.id,reason:'按主人授权的工作议程续办' });
+      return input.id;
+    },
+  });
+  agenda.store.settings();
   coordinatorFlow = new CoordinatorFlow({
     feedback,
     feedbackNotice: (id) => feedback.notice(id),
@@ -771,6 +790,9 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     memoryCoordinator: memory.coordinator,
     memoryFlow,
     contextRead: (resource, scope) => context.read(resource, scope),
+    contextList: (path, scope) => connector.list(path,scope),
+    verifyArtifact: (id, expectedHash) => artifacts.bytes(id, expectedHash),
+    agenda,
     reviewModel: overrides.coordination,
   });
   if (coordinator.enabled) coordinator.session('owner-main', coordinatorFlow.fingerprint());
@@ -783,8 +805,14 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
       information.recordDisposition(info.id,'resource',text);
       if (info.sourceRef.kind === 'authenticated-communication') communicationFlow.notifyWorkspaceReply(info.id);
     }});
-  const informationFlow = new InformationFlow({
+  const informationFlow: InformationFlow = new InformationFlow({
     agentManagement,
+    observationCurrent: info => observations.current(info),
+    updateAgenda: (info,change) => agenda.ownerChange(info.id,change),
+    ownerQuote: info => {
+      const quote = communicationFlow.quotedOwnerReply(info);
+      if (quote) return { agendaGoal: quote.original && agenda.confirmedGoal(quote.original) };
+    },
     registerCalendar: (sourceInformationId, schedule, instruction) => {
       if (!communicationFlow.calendarSourceCurrent(sourceInformationId)) return false;
       observations.registerCalendar({ sourceInformationId, schedule, instruction });
@@ -857,6 +885,7 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     });
   communicationFlow = new CommunicationFlow({
     workerSelection,
+    onReplyEvidence:(taskId,key) => agenda.capture(taskId,'delivery:'+key),
     reviewReply: overrides.reviewReply ?? (input => coordinatorFlow.reviewReply(input)),
     isNativeGroupSource: (messageId, locationId, peerId) => imRoutes.isGroupSource(messageId, locationId, peerId),
     platformOwnerSource: (messageId, locationId) => imRoutes.platformOwnerSource(messageId, locationId),
@@ -923,10 +952,12 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     watches: db.repository('watches'),
     context,
     information: informationFlow,
+    records: information,
     clock,
     ownerId: identity.ownerId,
     agentId: identity.agentId,
     authorization: () => authorization(owner),
+    permitted:(scope,resource) => policy.readDecision(scope,resource).outcome === 'allow',
     uow: db,
   });
   const executionFlow = new RuntimeExecutionFlow({
@@ -1260,6 +1291,7 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     feedback: () => feedback.snapshot(),
     acknowledgeFeedback: (id) => feedback.acknowledge(id),
     coordinator: () => coordinator.snapshot(),
+    agenda,
     review: (taskId) => coordinatorFlow!.review(taskId),
     owner,
     health: () => ({
@@ -1286,6 +1318,8 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
         workspaceReplies:workspaceReplies.list(),
         feedback: feedback.snapshot(),
         coordinator: coordinator.snapshot(),
+        agenda: agenda.view(),
+        agendaInbox: agenda.inbox(),
         identity,
         defaultHarness,
         defaultAgentProfileId:
@@ -1666,6 +1700,7 @@ export async function createRuntime(config: RuntimeConfig, overrides: RuntimeOve
     api,
     directIm,
     services: {
+      agenda: agenda.store,
       feedback,
       tasks,
       execution,

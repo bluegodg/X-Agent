@@ -1,11 +1,11 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PiHarness } from '../../src/adapters/harness/pi.js';
 import type { WorkerReport, WorkerStart } from '../../src/adapters/harness/types.js';
-import { createRuntime } from '../../src/runtime/composition.js';
+import { createRuntime, type RuntimeOverrides } from '../../src/runtime/composition.js';
 import { ArtifactStore } from '../../src/runtime/adapters/artifacts.js';
 import { CommunicationFlow } from '../../src/runtime/flows/communication.js';
 import { runtimeConfig } from '../../src/runtime/config.js';
@@ -23,7 +23,9 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function fixture({ nativePi = false, criteria }: { nativePi?: boolean; criteria?: Task['criteria'] } = {}) {
+async function fixture({ nativePi = false, criteria, coordination }: {
+  nativePi?: boolean; criteria?: Task['criteria']; coordination?: RuntimeOverrides['coordination'];
+} = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'x-agent-reply-delivery-'));
   cleanup.push(async () => {
     const target = await realpath(directory),
@@ -103,6 +105,7 @@ async function fixture({ nativePi = false, criteria }: { nativePi?: boolean; cri
           },
       decision: { decide: async () => ({ action: 'new', reason: 'Controlled business test' }) },
       reviewReply: async input => input.text,
+      coordination,
     });
   let runtime = await make();
   cleanup.push(() => runtime.api.close());
@@ -337,6 +340,78 @@ describe('required attachments at Task completion', () => {
       }
     ).deliveredResults.filter((reply) => reply.deliveryState === 'acknowledged');
   }
+
+  it('verifies the earlier file reply, its workbench publication and its actual bytes before completing the agenda', async () => {
+    const host = await fixture({ coordination: async input => ({
+      summary: '核对交付', actions: [],
+      agendaActions: (input as { event: { kind: string } }).event.kind === 'agenda_fact'
+        ? [{ kind: 'complete', goalId: 'paper', text: '附件已交', reason: '按主人要求', expected: '可下载', evidence: ['goal:paper'] }] : [],
+    }) });
+    const { api, services, flows } = host.runtime;
+    const taskId = host.task.id;
+    api.agenda.putGoal('paper', { kind: 'goal', title: '两阶段通知', success: '主人取得最终通知',
+      delivery: { files: ['notice.md'] }, taskIds: [taskId], allowWork: true, communication: 'private' });
+    const input = services.tasks.inputs(taskId)[0]!;
+    const later = services.tasks.addInput(taskId, api.owner, 'extra', '另发一份说明');
+    const first = withNotice(host.report('earlier-file', '原通知', [input.id]), taskId);
+    const second = withNotice(host.report('later-file', '说明', [later.id]), taskId);
+    second.artifacts[0]!.name = 'other.md';
+    const wait = { kind: 'task_result' as const, id: 'hold-original-notice' };
+    const notify = CommunicationFlow.prototype.notification;
+    const delay = vi.spyOn(CommunicationFlow.prototype, 'notification').mockImplementation(function (this: CommunicationFlow, ...args) {
+      return args[7] === first.replyId ? Promise.resolve({ state: 'waiting', waitingFor: wait }) : notify.apply(this, args);
+    });
+    const check = async (eventKey: string) => {
+      services.coordinator.enqueue({ kind: 'agenda_fact', eventKey, goalId: 'paper' });
+      for (let round = 0; round < 12 && services.coordinator.pending().length; round++) {
+        flows.coordinator.kick();
+        await flows.coordinator.drain();
+      }
+    };
+    try {
+      await host.emit(first);
+      await host.settle(second);
+      await check('only-sibling-published');
+      expect(services.tasks.get(taskId).status).toBe('completed');
+      expect(flows.communication.publishedOwnerArtifacts(taskId).map(file => file.replyId)).toEqual(['later-file']);
+      expect(services.agenda.goal('paper')?.status).toBe('active');
+      expect(services.agenda.steps().at(-1)?.status).toBe('superseded');
+    } finally {
+      delay.mockRestore();
+    }
+    const file = services.tasks.submittedResult(taskId, first.assignmentId, first.replyId)!.artifacts[0]!;
+    const original = await readFile(file.location);
+    await writeFile(file.location, Buffer.alloc(original.length));
+    services.operations.wake(wait);
+    await host.tick();
+    await check('file-corrupt');
+    expect(flows.communication.publishedOwnerArtifacts(taskId)).toHaveLength(2);
+    expect(services.agenda.goal('paper')?.status).toBe('active');
+    await writeFile(file.location, original);
+    await check('file-restored');
+    expect(services.agenda.goal('paper')?.status).toBe('completed');
+    expect(services.agenda.steps().find(step => step.kind === 'complete' && step.status === 'applied')?.deliveredArtifacts)
+      .toEqual([{ taskId, assignmentId: first.assignmentId, replyId: first.replyId, artifactId: file.id, name: file.name, contentHash: file.contentHash }]);
+  });
+
+  it('requires every named file and accepts independently delivered files from earlier replies', async () => {
+    const host = await fixture({ criteria: ['notice.md', 'appendix.md'].map(artifactName => ({
+      id: artifactName, kind: 'artifact', required: true, description: '必交附件 ' + artifactName, artifactName,
+    })) });
+    const { tasks } = host.runtime.services;
+    const taskId = host.task.id;
+    const [input] = tasks.inputs(taskId);
+    await host.settle(withNotice(host.report('notice-only', '先交正文', [input!.id]), taskId));
+    expect(tasks.get(taskId).status).toBe('idle');
+    const supplement = tasks.addInput(taskId, host.runtime.api.owner, 'appendix', '补交附录');
+    await host.tick();
+    const appendix = withNotice(host.report('appendix', '附录', [supplement.id]), taskId);
+    appendix.artifacts[0]!.name = 'appendix.md';
+    await host.settle(appendix);
+    expect(tasks.get(taskId).status).toBe('completed');
+    expect(host.runtime.flows.communication.publishedOwnerArtifacts(taskId).map(file => [file.replyId, file.name]))
+      .toEqual([['notice-only', 'notice.md'], ['appendix', 'appendix.md']]);
+  });
 
   it('keeps a text-only ready idle even if another Task has already delivered an attachment', async () => {
     const host = await fixture({ criteria });

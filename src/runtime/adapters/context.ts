@@ -9,7 +9,7 @@ export class ContextConnector {
     private allowedOrigins: string[],
     private policy?: (authorization: AuthorizationScope, resource: string) => boolean,
   ) {}
-  async list(path: string, authorization: AuthorizationScope): Promise<string[]> {
+  async list(path: string, authorization: AuthorizationScope, limit = 200): Promise<string[]> {
     const directory = await this.authorizedPath(path, authorization);
     const directoryName = relative(await realpath(this.readRoot), directory).split(sep).join('/');
     const entries = await readdir(directory, { withFileTypes: true });
@@ -21,7 +21,7 @@ export class ContextConnector {
         try { await this.authorizedPath(child, authorization); } catch { continue; }
       }
       names.push(entry.name + (entry.isDirectory() ? '/' : ''));
-      if (names.length === 200) break;
+      if (names.length === limit) break;
     }
     return names;
   }

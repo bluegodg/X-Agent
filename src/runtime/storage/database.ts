@@ -12,6 +12,8 @@ export const kernelTables = [
   'coordinator_turns',
   'coordinator_events',
   'coordinator_actions',
+  'agenda_goals',
+  'agenda_steps',
   'information',
   'information_routing',
   'clarifications',
@@ -96,7 +98,7 @@ export class KernelDatabase implements UnitOfWork {
             throw new Error(
               `Unsupported X-Agent database schema ${version ?? 'unknown'}; use a new data directory for schema 6`,
             );
-          for (const table of ['worker_presets', 'workspaces', 'workspace_file_evidence', 'workspace_replies', 'workspace_sync_controls', 'comm_direct_im'])
+          for (const table of ['worker_presets', 'workspaces', 'workspace_file_evidence', 'workspace_replies', 'workspace_sync_controls', 'comm_direct_im', 'agenda_goals', 'agenda_steps'])
             this.db.exec(`CREATE TABLE IF NOT EXISTS ${table}(id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 1, payload TEXT NOT NULL CHECK(json_valid(payload)))`);
           return;
         }

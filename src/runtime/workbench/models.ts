@@ -56,6 +56,8 @@ export interface Snapshot {
   feedback: { notices: FeedbackNotice[] };
   routing: InformationRouting[];
   coordinator?: ReturnType<CoordinatorService['snapshot']>;
+  agenda?: ReturnType<import('../flows/work-agenda.js').WorkAgendaFlow['view']>;
+  agendaInbox?: ReturnType<import('../flows/work-agenda.js').WorkAgendaFlow['inbox']>;
   operations?: unknown[];
   events: ExecutionInboxRecord[];
   peers: Peer[];

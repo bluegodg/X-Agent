@@ -139,6 +139,21 @@ export class RuntimeMemoryFlow {
   validateCurrentFragments(fragments: Array<{ id: string; version: number }>): boolean {
     return fragments.every((ref) => this.options.services.knowledge.referenceUsable(ref));
   }
+  currentRouterEvidence(id: string, version: number): boolean {
+    const fact = this.options.services.knowledge.get(id);
+    return !!fact && factVisible(fact,[this.options.identity.agentId],true) && fact.version === version && this.validateCurrentFragments([{ id, version }]);
+  }
+  canPreviewArtifact(assignmentId: string, contextId: string): boolean {
+    const source = this.options.execution.executionForAssignment(assignmentId);
+    if (!source) return false;
+    const deliveries = this.options.services.coordinator.deliveries();
+    const refs = [...source.spec.memory,...(source.memoryRefs ?? []),
+      ...deliveries.filter(item=>item.assignmentId===assignmentId && item.status!=='denied').flatMap(item=>item.refs)];
+    const supplied = deliveries.filter(item=>item.role==='router' && item.sessionId===contextId &&
+      ['delivered','injected','reused'].includes(item.status)).flatMap(item=>item.refs);
+    return refs.every(ref=>this.currentRouterEvidence(ref.id,ref.version) &&
+      supplied.some(item=>item.id===ref.id && item.version===ref.version));
+  }
   isRouterContextCurrent(contextIds: string[]): boolean {
     const ids = new Set(contextIds);
     return this.options.services.coordinator

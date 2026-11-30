@@ -22,6 +22,7 @@ import { DispatchPreferences, ExecutionDevices, WorkerPresets } from './settings
 import { ProjectWorkspaces } from './settings-workspaces.js';
 import { TaskAccessSettings } from './settings-access.js';
 import { ModelSettings } from './settings-models.js';
+import { AgendaPanel } from './agenda.js';
 
 interface Device {
   id: string;
@@ -706,7 +707,7 @@ export function Settings({
           reload={reload}
         />
       )}
-      {section === 'automation' && <Observations watches={data.watches ?? []} reload={reload} />}
+      {section === 'automation' && <>{data.agenda && <AgendaPanel initial={data.agenda} reload={reload}/>}<Observations watches={data.watches ?? []} reload={reload} /></>}
       {section === 'memory' && (
         <Memory
           memory={data.memory}

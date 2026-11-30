@@ -114,9 +114,11 @@ export class ArtifactStore {
       .filter((a) => !taskId || a.taskId === taskId)
       .map((ref) => this.atCurrentRoot(ref));
   }
-  async bytes(id: string): Promise<Buffer> {
+  async bytes(id: string, expectedHash?: string): Promise<Buffer> {
     const ref = this.records.get(id);
     if (!ref) throw new Error('Artifact not found');
+    if (expectedHash !== undefined && ref.contentHash !== expectedHash)
+      throw new Error('Artifact reference no longer matches recorded evidence');
     const path = await scopedPath(this.root, storageKey(ref));
     const info = await lstat(path);
     if (!info.isFile() || info.size > MAX_ARTIFACT_BYTES || info.size !== ref.bytes)

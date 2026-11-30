@@ -27,7 +27,8 @@ function setup() {
     cleanup.push(close);
     const flow = new ObservationFlow({
       watches: db.repository('watches'), onCalendarDue: submit, information: { receive },
-      uow: db, clock: { now: () => now }, context: { read: vi.fn(), query: vi.fn() },
+      uow: db, clock: { now: () => now }, context: { read: vi.fn(), scanFiles: vi.fn() },
+      records: { find: vi.fn(), list: vi.fn() },
       authorization: vi.fn(), ownerId: 'owner', agentId: 'assistant', feedback,
     });
     return { flow, close, database: db };

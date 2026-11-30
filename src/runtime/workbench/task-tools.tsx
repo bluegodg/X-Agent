@@ -80,11 +80,11 @@ export function ClarificationCard({ item, act, inline = false, response }: {
   </article>;
 }
 
-export function Attention({ decisions, clarifications, act, onTask }: {
-  decisions: DecisionRequest[]; clarifications: Clarification[]; act: Mutate; onTask: OpenTask;
+export function Attention({ decisions, clarifications, act, onTask, otherItems = 0 }: {
+  decisions: DecisionRequest[]; clarifications: Clarification[]; act: Mutate; onTask: OpenTask; otherItems?:number;
 }) {
   return <>
-    {!decisions.length && !clarifications.length && <p className="muted">暂无待办事项。</p>}
+    {!decisions.length && !clarifications.length && !otherItems && <p className="muted">暂无待办事项。</p>}
     {decisions.map(item => <DecisionCard key={item.id} decision={item} act={act} onTask={onTask} />)}
     {clarifications.map(item => <ClarificationCard key={item.id} item={item} act={act} />)}
   </>;

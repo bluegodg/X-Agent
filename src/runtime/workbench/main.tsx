@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { Task } from '../../kernel/tasks/types.js';
 import { errorText, localId, request, sessionExpiredEvent } from './api.js';
 import { Chat } from './chat.js';
+import { AgendaInbox } from './agenda.js';
 import { conversationMessages, type PendingMessage } from './conversation.js';
 import { harnessNames, ownerAttention, taskStatus, taskTitle, shortTime, type SettingsSection, type Snapshot, type TaskDetail } from './models.js';
 import { Settings } from './settings.js';
@@ -301,7 +302,7 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }
   const looseThreads = [...distinctThreads].reverse().filter(([, value]) => value.toLowerCase().includes(query.trim().toLowerCase()));
   const unseen = snapshot?.feedback?.notices.filter(item => !item.readAt).length ?? 0;
-  const requests = attention.decisions.length + attention.clarifications.length;
+  const requests = attention.decisions.length + attention.clarifications.length + (snapshot?.agendaInbox?.length ?? 0);
   const awaitingRouting = pending.some(message => message.threadId === threadId) || snapshot?.information.some(info =>
     info.status === 'received' && (info.threadId === threadId || info.originalThreadRef === threadId));
   const title = view.page === 'records' ? '运行记录' : view.page === 'settings' ? '设置' : (currentTask ? taskTitle(currentTask) : '新任务');
@@ -397,7 +398,8 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
           <div className="drawer-content">
             {drawer === 'task' && currentDetail && <TaskDetails detail={currentDetail} snapshot={snapshot} act={act} />}
             {drawer === 'feedback' && <Notices snapshot={snapshot} act={act} onTask={id => openView({ page: 'work', taskId: id })}/>}
-            {drawer === 'inbox' && <Attention decisions={attention.decisions} clarifications={attention.clarifications} act={act} onTask={id => openView({ page: 'work', taskId: id })}/>}
+            {drawer === 'inbox' && <Attention decisions={attention.decisions} clarifications={attention.clarifications} otherItems={snapshot.agendaInbox?.length} act={act} onTask={id => openView({ page: 'work', taskId: id })}/>}
+            {drawer === 'inbox' && <AgendaInbox items={snapshot.agendaInbox ?? []} reload={reload}/>}
           </div>
         </section>
       </div>}

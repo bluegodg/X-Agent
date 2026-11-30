@@ -34,6 +34,9 @@ export class CoordinatorService {
   get enabled(): boolean {
     return !!this.options.driver;
   }
+  busy(scopeKey: string): boolean {
+    return this.lanes.has(scopeKey);
+  }
   snapshot() {
     const o = this.options;
     return {
@@ -176,7 +179,9 @@ export class CoordinatorService {
           }
         : input.prompt;
       const result = await o.driver!.run({
-        sessionId: isolatedReply ? `coordinator-reply-${turn.id}` : `coordinator-${session.id}-g${session.generation}`,
+        sessionId: isolatedReply
+          ? `coordinator-reply-${turn.id}`
+          : `coordinator-${session.id}-g${session.generation}`,
         turnId: turn.id,
         operation: input.operation ?? input.kind,
         sessionRef: turn.nativeRef,
@@ -240,8 +245,9 @@ export class CoordinatorService {
         const current = o.sessions.get(session.id)!;
         if (current.generation === session.generation) {
           if (
-            (!isolatedReply && ((error as { code?: string })?.code === 'SESSION_UNAVAILABLE' ||
-              message.includes('SESSION_UNAVAILABLE'))) ||
+            (!isolatedReply &&
+              ((error as { code?: string })?.code === 'SESSION_UNAVAILABLE' ||
+                message.includes('SESSION_UNAVAILABLE'))) ||
             input.currentFingerprint() !== input.fingerprint
           )
             this.rotate(current, input.currentFingerprint(), message);
@@ -257,14 +263,12 @@ export class CoordinatorService {
       throw error;
     }
   }
-  enqueue(input: {
-    eventKey: string;
-    kind: string;
-    taskId?: string;
-    reportId?: string;
-    feedbackId?: string;
-    dueAt?: string;
-  }) {
+  enqueue(
+    input: Pick<
+      CoordinatorEvent,
+      'eventKey' | 'kind' | 'goalId' | 'agendaTriggers' | 'taskId' | 'reportId' | 'feedbackId'
+    > & { dueAt?: string },
+  ) {
     const o = this.options;
     return o.uow.run(() => {
       const previous = o.events.list().find((event) => event.eventKey === input.eventKey);
@@ -289,13 +293,25 @@ export class CoordinatorService {
     return this.options.events
       .list()
       .filter((event) => event.state === 'pending' && event.dueAt <= this.options.clock.now())
-      .sort((a, b) => a.sequence - b.sequence);
+      .sort(
+        (first, second) =>
+          Number(first.kind === 'agenda_window') - Number(second.kind === 'agenda_window') ||
+          first.sequence - second.sequence,
+      );
   }
   nextBatch(limit = 16): CoordinatorEvent[] {
     const due = this.pending();
     const first = due[0];
     if (!first) return [];
-    return (first.taskId ? due.filter((event) => event.taskId === first.taskId) : [first]).slice(0, limit);
+    return (
+      first.taskId
+        ? due.filter(
+            (event) =>
+              event.taskId === first.taskId &&
+              (event.kind === 'agenda_fact') === (first.kind === 'agenda_fact'),
+          )
+        : [first]
+    ).slice(0, limit);
   }
   startEvent(id: string) {
     const event = this.options.events.get(id);

@@ -36,6 +36,7 @@ local-owner.key.*.tmp
 # Publish user-facing documentation by explicit filename.
 /docs/*
 !/docs/usage.md
+!/docs/work-agenda.md
 !/docs/workbench-reading-club.png
 !/docs/examples/
 /docs/examples/*

@@ -10,6 +10,7 @@ import type {
 import { PolicyService, type WorkRelationship } from '../policy/index.js';
 import { OperationRunner } from '../operations/index.js';
 import { canAcceptWorkInput } from './input-policy.js';
+import { matchesArtifactName } from './types.js';
 import type { FeedbackSink } from '../shared/feedback.js';
 import {
   resolveInputDelivery,
@@ -49,6 +50,7 @@ export interface TaskServiceOptions {
   feedback?: FeedbackSink;
   /** Durable observer port; invoked inside the same business transaction. */
   onReport?(report: TaskReportRecord): void;
+  onWorkFact?(taskId: string, key: string): void;
   /** Confirm that an earlier attachment reply reached its destination. */
   artifactReplyDelivered?(taskId: string, result: TaskResult, notificationId: string): boolean;
   repos: TaskRepositories;
@@ -82,6 +84,47 @@ export class TaskService {
   }
   list(): Task[] {
     return this.options.repos.tasks.list();
+  }
+  settlement(task: Task): 'open' | 'completed' | 'ended_without_completion' {
+    if (task.status === 'completed') return 'completed';
+    return terminal.has(task.status) ? 'ended_without_completion' : 'open';
+  }
+  canContinue(task: Task): boolean {
+    return canAcceptWorkInput(task) && task.status !== 'transferred' && !task.executionContextFence &&
+      this.blockingDecisions(task.id).every(decision => decision.kind === 'needs_input');
+  }
+  requiredArtifacts(task: Task) {
+    return task.criteria.filter(criterion => criterion.required && criterion.kind === 'artifact');
+  }
+  coordinationRequirements(task: Task) {
+    return {
+      goal: task.goal,
+      criteria: task.criteria,
+      criteriaRevision: task.criteriaRevision,
+      authorization: task.authorization,
+      workerId: task.workerId,
+      assignmentId: task.currentAssignmentId,
+    };
+  }
+  /** Business facts on which a coordinator may base new work. Progress and heartbeat times are observational. */
+  coordinationBasis(task: Task) {
+    return {
+      ...this.coordinationRequirements(task),
+      epoch: task.assignmentEpoch,
+      fence: task.executionContextFence,
+      status: task.status,
+      delivery: task.resultDelivery,
+      result: task.result?.replyId,
+      assignmentState: task.currentAssignmentId && this.assignment(task.currentAssignmentId)?.state,
+      inputs: this.inputs(task.id).map(input => [input.id, input.routeRevision, input.role,
+        input.disposition, input.delivery, input.consumptionHistory?.at(-1)?.stage]),
+      decisions: this.decisions(task.id).map(decision => [decision.id, decision.status, decision.response]),
+      followups: this.followups(task.id).map(followup => [followup.id, followup.state, followup.dueAt]),
+      dependencies: this.dependencies(task.id).map(dependency => [dependency.id, dependency.required,
+        dependency.state, dependency.resultRevision, dependency.supersededByDependencyId, dependency.assessments]),
+      submissions: this.reportRecords(task.id).filter(report => !report.stale &&
+        (report.kind === 'reply' || report.kind === 'result')).map(report => report.id),
+    };
   }
   inputs(taskId: string): TaskInput[] {
     return this.options.repos.inputs.list().filter((input) => input.taskId === taskId);
@@ -2188,16 +2231,23 @@ export class TaskService {
   }
 
   private hasRequiredArtifact(task: Task, final: TaskResult): boolean {
-    const hasArtifact = (result: TaskResult) =>
-      result.artifacts.some((ref) => ref.taskId === task.id && ref.assignmentId === result.assignmentId);
-    if (hasArtifact(final)) return true;
-    return this.reportRecords(task.id).some((record) => {
+    const required = this.requiredArtifacts(task);
+    if (!required.length) return true;
+    const bound = (result: TaskResult) => result.artifacts.filter(ref =>
+      ref.taskId === task.id && ref.assignmentId === result.assignmentId);
+    const files = bound(final);
+    const satisfied = () => required.every(criterion =>
+      files.some(file => matchesArtifactName(file.name, criterion.artifactName)));
+    if (satisfied()) return true;
+    return this.reportRecords(task.id).some(record => {
       if (record.stale || (record.kind !== 'reply' && record.kind !== 'result')) return false;
       const result = record.payload as TaskResult;
-      if (!hasArtifact(result)) return false;
-      if (!task.origin && task.resultDelivery === 'together' && this.deliverableReply(task, record))
-        return true;
-      return this.options.artifactReplyDelivered?.(task.id, result, this.replyEffectKey(task, result));
+      const earlier = bound(result);
+      if (!earlier.length) return false;
+      const heldTogether = !task.origin && task.resultDelivery === 'together' && this.deliverableReply(task, record);
+      if (!heldTogether && !this.options.artifactReplyDelivered?.(task.id, result, this.replyEffectKey(task, result))) return false;
+      files.push(...earlier);
+      return satisfied();
     });
   }
 
@@ -2220,10 +2270,7 @@ export class TaskService {
     if (this.pendingWork(task.id).length) throw new Error('Pending work inputs have no business disposition');
     if (!this.dependenciesSatisfied(task.id))
       throw new Error('A required collaboration result has not reached this Worker execution');
-    if (
-      task.criteria.some((item) => item.kind === 'artifact' && item.required) &&
-      !this.hasRequiredArtifact(task, task.result)
-    ) {
+    if (!this.hasRequiredArtifact(task, task.result)) {
       if (task.status === 'idle' && task.error === missingRequiredArtifact) return task;
       const idle = this.patch(task, { status: 'idle', error: missingRequiredArtifact });
       this.options.feedback?.report({
@@ -2272,6 +2319,7 @@ export class TaskService {
         });
     this.enqueueReadyReplies(task, source);
     this.enqueueResultNotification(task, task.result, source);
+    this.options.onWorkFact?.(task.id, 'completed:' + task.result.assignmentId);
     if (task.authorization.allowRetention)
       this.options.operations.enqueue(
         'memory.result_evidence',
@@ -2567,6 +2615,7 @@ export class TaskService {
           return dependency;
         dependency = { ...dependency, state: report.kind, updatedAt: this.options.clock.now() };
         this.options.repos.dependencies.save(dependency);
+        this.options.onWorkFact?.(task.id, `dependency:${dependency.id}:${dependency.state}:${dependency.resultRevision ?? 0}`);
         if (
           task.status === 'cancel_requested' &&
           this.dependencyExecutionsSettled(task.id) &&
@@ -2624,6 +2673,7 @@ export class TaskService {
       };
       this.options.repos.dependencies.save(dependency);
       this.deliverDependencyWithin(task, dependency);
+      this.options.onWorkFact?.(task.id, `dependency:${dependency.id}:result:${resultRevision}`);
       if (task.status === 'cancel_requested') {
         if (
           this.dependencyExecutionsSettled(task.id) &&

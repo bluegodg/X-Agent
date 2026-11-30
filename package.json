@@ -35,6 +35,8 @@
     "smoke:memory": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx tests/kernel/memory-real-smoke.ts",
     "smoke:system": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/kernel-system-smoke.ts",
     "smoke:proactive": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/kernel-system-smoke.ts",
+    "smoke:work-agenda": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/work-agenda-smoke.ts",
+    "agenda:calibrate": "node --import tsx scripts/work-agenda-calibration.ts",
     "smoke:collaboration": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/kernel-system-smoke.ts",
     "smoke:nodes": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/kernel-nodes-smoke.ts",
     "smoke:workspace": "node --env-file-if-exists=.env --env-file-if-exists=.env.next --import tsx scripts/kernel-workspace-smoke.ts",

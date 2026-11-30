@@ -51,7 +51,7 @@ export interface DirectReplyFile {
 }
 type Address = DirectDestination & { provider: DirectProvider; accountId: string };
 export type DirectRecord = Entity & (
-  | { kind: 'source'; peerId: string; locationId: string; address: Address; replyTo?: string; group?: QqGroupContext; ownerBindingId?: string; contactBindingId?: string }
+  | { kind: 'source'; peerId: string; locationId: string; address: Address; replyTo?: string; unresolvedQuote?: true; group?: QqGroupContext; ownerBindingId?: string; contactBindingId?: string }
   | { kind: 'interaction'; peerId: string; firstSourceId: string; occurredAt: string }
   | ({ kind: 'owner-account' } & OwnerAccountBinding)
   | ({ kind: 'trusted-contact' } & ImContactAccount & { boundAt: string; bindingId: string })
@@ -262,7 +262,8 @@ export class DirectImRoutes {
     const source = this.records.get(messageId);
     if (source?.kind !== 'source' || !source.ownerBindingId || source.group || source.locationId !== locationId) return;
     const { provider, accountId, contactId } = source.address;
-    return { peerId: source.peerId, current: this.ownerAccount(provider, accountId, contactId)?.bindingId === source.ownerBindingId };
+    return { peerId: source.peerId, current: this.ownerAccount(provider, accountId, contactId)?.bindingId === source.ownerBindingId,
+      ...(source.unresolvedQuote && { unresolvedQuote: true as const }) };
   }
 
   transportFor(peerId: string, message: CommunicationMessage) {
@@ -358,6 +359,7 @@ export class DirectImRoutes {
         id, kind: 'source', locationId, peerId, ...(ownerBindingId && { ownerBindingId }),
         ...(contactBindingId && { contactBindingId }),
         ...(replyTo ? { replyTo } : {}), ...(group && { group }),
+        ...(privateOwner && input.replyTo && !replyTo && { unresolvedQuote: true as const }),
         address: { provider, accountId, ...(group && { kind: 'group' as const }), conversationId: input.conversationId,
           contactId: input.contactId, sourceMessageId: input.messageId },
       });

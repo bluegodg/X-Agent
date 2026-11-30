@@ -2,6 +2,7 @@ import type { AuthorizationScope, Clock, IdGenerator, Identity, Principal, Sourc
 import type { CalendarSchedule } from '../shared/calendar.js';
 import type { Information, TaskSummary } from '../information/types.js';
 import { isPrivateOwnerMessage } from '../information/types.js';
+import type { AgendaGoal, AgendaGoalInput, AgendaFeedback } from '../coordinator/agenda.js';
 import type { AcceptanceCriterion, ResultDelivery } from '../tasks/types.js';
 import { canAcceptWorkInput } from '../tasks/index.js';
 import { resolveInputDelivery, type InputDeliveryIntent } from '../shared/input-delivery.js';
@@ -99,13 +100,23 @@ export interface AgentManagementProposal {
   changes: Record<string, unknown>[];
   reason: string;
 }
+export type OwnerAgendaChange =
+  | { kind:'record'; goal:AgendaGoalInput }
+  | { kind:'feedback'; goalId:string; revision:number; feedback:AgendaFeedback };
+export interface OwnerAgendaProposal { action:'update_agenda'; change:OwnerAgendaChange; reason:string }
+export interface OwnerAgendaAccess {
+  inspect(offset:number):unknown;
+  prepare(input:Record<string,unknown>):OwnerAgendaChange;
+}
+export type QuotedAgendaGoal = Pick<AgendaGoal, 'id' | 'title' | 'revision' | 'status'>;
 /** Prepared changes carry application-owned settings. The routing model cannot commit them. */
 export interface OwnerAgentManagement {
   inspect(input: Record<string, unknown>): Promise<unknown>;
   prepareChange(input: Record<string, unknown>): Record<string, unknown>;
 }
 export interface DecisionProposal {
-  action: 'new' | 'attach' | 'worker_status' | 'reply' | 'silent' | 'schedule_recurring' | 'manage_agents';
+  action: 'new' | 'attach' | 'worker_status' | 'reply' | 'silent' | 'reference' | 'schedule_recurring' | 'manage_agents' | 'update_agenda';
+  change?: OwnerAgendaChange;
   changes?: AgentManagementProposal['changes'];
   schedule?: CalendarSchedule;
   instruction?: string;
@@ -139,7 +150,7 @@ interface WorkerStatusAnswer {
   text: string;
   reason: string;
 }
-export type ConversationAnswer = { action: 'reply'; text: string; reason: string } | { action: 'silent'; reason: string } | RecurringScheduleProposal | AgentManagementProposal;
+export type ConversationAnswer = { action: 'reply'; text: string; reason: string } | { action: 'silent'; reason: string } | RecurringScheduleProposal | AgentManagementProposal | OwnerAgendaProposal;
 export interface RequesterAccess {
   relationship: WorkRelationship;
   taskIntake?: PolicyDecision['outcome'];
@@ -152,6 +163,7 @@ export type RoutingConversation = ({ kind: 'direct' } | {
   kind: 'group';
   group: { mentionedSelf: boolean; repliedToSelf: boolean; senderName?: string };
 }) & {
+  ownerQuote?: { agendaGoal?: QuotedAgendaGoal };
   recentReplies?: string[];
   scheduledWork?: {
     occurrenceAt: string; timeZone: string; weekStartDate: string; weekEndDate: string;
@@ -197,6 +209,7 @@ export class RoutingProposalError extends Error {
   }
 }
 export interface DecisionTools {
+  agenda?: OwnerAgendaAccess;
   agentManagement?: OwnerAgentManagement;
   readWorkerStatus?(filter: WorkerStatusFilter): Promise<unknown>;
   readContext(resource: string): Promise<ContextDocument>;
@@ -215,6 +228,7 @@ export interface DecisionModel {
     input: {
       information: Information;
       candidates: TaskSummary[];
+      subscribedTaskId?: string;
       contextId: string;
       correction?: RoutingCorrection;
       conversation?: RoutingConversation;
@@ -274,6 +288,7 @@ export class DecisionService {
       taskIntake?(principal: Principal, relationship: WorkRelationship): PolicyDecision['outcome'];
       readWorkerStatus?(filter: WorkerStatusFilter): unknown;
       ownerAgentManagement?(): OwnerAgentManagement;
+      ownerAgenda?(goal?: QuotedAgendaGoal): OwnerAgendaAccess;
       canScheduleRecurring?(information: Information): boolean;
       clock?: Clock;
       /** false is a reliable idle observation; unknown remains a real Router decision. */
@@ -292,6 +307,17 @@ export class DecisionService {
   ): Promise<DecisionProposal> {
     return this.evaluate(information, candidates, authorization,
       (input, tools) => this.options.model.decide(input, tools), this.canAnswerWorkerStatus(information), conversation);
+  }
+  async assessSubscribedObservation(information: Information, target: TaskSummary, authorization: AuthorizationScope) {
+    // The subscription already owns work. Cognition decides whether this change calls for work at all.
+    return this.evaluate(information,[target],authorization,async (input,tools) => {
+      const disposition = await this.options.model.decide({...input,subscribedTaskId:target.id},tools);
+      if (disposition.action === 'silent') return disposition;
+      if (disposition.action === 'reference') return {...disposition,taskId:target.id};
+      if (disposition.action === 'new' || (disposition.action === 'attach' && disposition.taskId === target.id))
+        return {...disposition,action:'attach',taskId:target.id};
+      throw new RoutingProposalError('INVALID_ROUTING_PROPOSAL','Assess this change for its subscribed task, as work, reference or silent.');
+    });
   }
   async delivery(
     information: Information,
@@ -373,6 +399,9 @@ export class DecisionService {
       ...(proposal.action === 'manage_agents' && proposal.changes && {
         conversationAnswer: { action: 'manage_agents', changes: proposal.changes, reason: proposal.reason },
       }),
+      ...(proposal.action === 'update_agenda' && proposal.change && {
+        conversationAnswer: { action:'update_agenda',change:proposal.change,reason:proposal.reason },
+      }),
       ...(proposal.action === 'schedule_recurring' && proposal.schedule && proposal.instruction && {
         conversationAnswer: { action: 'schedule_recurring', schedule: proposal.schedule, instruction: proposal.instruction, reason: proposal.reason },
       }),
@@ -394,7 +423,7 @@ export class DecisionService {
       !routingConversation(information, this.options.identity, conversation.kind === 'group' ? conversation.group : undefined)))
       conversation = undefined;
     const relationship = this.options.workRelationship?.(information.principal, information.id);
-    const canSchedule = conversation?.kind === 'direct' &&
+    const canSchedule = conversation?.kind === 'direct' && !conversation.ownerQuote?.agendaGoal &&
       isPrivateOwnerMessage(information, this.options.identity) &&
       information.sourceRef.kind === 'authenticated-communication' &&
       this.options.canScheduleRecurring?.(information);
@@ -435,13 +464,17 @@ export class DecisionService {
         }
       }
     }
-    const management = conversation?.kind === 'direct' && information.kind === 'message' &&
-      !information.replyTo && isPrivateOwnerMessage(information, this.options.identity)
-      ? this.options.ownerAgentManagement?.() : undefined;
+    const ownerChat = conversation?.kind === 'direct' && information.kind === 'message' &&
+      isPrivateOwnerMessage(information, this.options.identity);
+    const directInstruction = ownerChat && !information.replyTo && !conversation?.ownerQuote;
+    const quotedGoal = ownerChat ? conversation?.ownerQuote?.agendaGoal : undefined;
+    const management = directInstruction ? this.options.ownerAgentManagement?.() : undefined;
+    const agenda = directInstruction || quotedGoal ? this.options.ownerAgenda?.(quotedGoal) : undefined;
     let usedManagement = false;
     let statusRead = false;
     let statusReadFailure: { error: unknown } | undefined;
     const tools: DecisionTools = {
+      ...(agenda && {agenda}),
       ...(management && { agentManagement: {
         inspect: (input) => { usedManagement = true; return management.inspect(input); },
         prepareChange: (input) => {
@@ -539,9 +572,18 @@ export class DecisionService {
           tools,
         );
         if (statusReadFailure) throw statusReadFailure.error;
+        if (information.kind === 'observation' && information.watchOrigin && information.principal.verified &&
+            information.principal.id === this.options.identity.ownerId && information.sourceRef.actorId === this.options.identity.agentId &&
+            proposal?.reason?.trim()) {
+          if (proposal.action === 'silent') return {action:'silent',reason:proposal.reason};
+          if (proposal.action === 'reference' && (!proposal.taskId || knownTasks.has(proposal.taskId)))
+            return {action:'reference',taskId:proposal.taskId,reason:proposal.reason};
+        }
         // The adapter returns the actual tool decision, including when it replays a completed Router turn.
         if (management && proposal?.action === 'manage_agents' && proposal.changes?.length)
           return proposal;
+        if (agenda && proposal?.action === 'update_agenda' && proposal.change &&
+            (!quotedGoal || (proposal.change.kind === 'feedback' && proposal.change.goalId === quotedGoal.id))) return proposal;
         if (canSchedule && proposal?.action === 'schedule_recurring' && proposal.schedule && proposal.instruction?.trim() && proposal.reason?.trim())
           return { action: 'schedule_recurring', schedule: proposal.schedule, instruction: proposal.instruction.trim(), reason: proposal.reason };
         if (proposal?.action === 'worker_status' && statusRead && proposal.text?.trim() && proposal.reason?.trim())

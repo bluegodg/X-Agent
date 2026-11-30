@@ -104,9 +104,10 @@ export interface CommunicationFlowOptions {
   external: ExternalWorkerGateway;
   artifacts?: { get(id: string): ArtifactRef | undefined; text(id: string): Promise<string>; bytes?(id: string): Promise<Uint8Array> };
   feedback?: FeedbackSink;
+  onReplyEvidence?(taskId: string, evidenceId: string): void;
   workspaceReply?(informationId: string): WorkspaceReply | undefined;
   isNativeGroupSource?(messageId: string, locationId: string, peerId: string): boolean;
-  platformOwnerSource?(messageId: string, locationId: string): { peerId: string; current: boolean } | undefined;
+  platformOwnerSource?(messageId: string, locationId: string): { peerId: string; current: boolean; unresolvedQuote?: true } | undefined;
   platformWorkRequester?(messageId: string, locationId: string, actorId: string): WorkRelationship | undefined;
   hasPeerCredential?(peerId: string): boolean;
   resolveOwnerDecision(principal: Principal, decisionId: string, answer: { approved: boolean; response: string }): unknown;
@@ -117,6 +118,22 @@ export interface CommunicationFlowOptions {
 /** Business collaboration sits above COM; neither receipts nor friendly wording accept a task. */
 export class CommunicationFlow {
   constructor(private options: CommunicationFlowOptions) {}
+  agendaNotice(stepId: string, text: string): string {
+    const { metadata, identity } = this.options;
+    const id = 'notification:' + stepId;
+    if (!metadata.get(id)) metadata.save({ id, agendaStepId: stepId, recipientId: identity.ownerId,
+      text, at: new Date().toISOString() } as Entity);
+    return id;
+  }
+  replyReceipts(taskId: string, assignmentId: string, replyId?: string) {
+    if (!replyId) return [];
+    const { metadata, communication } = this.options;
+    return communication.listOutbox().flatMap(record => {
+      const envelope = metadata.get('disclosure-envelope:' + record.id) as DeliveryEnvelope | undefined;
+      if (envelope?.taskId !== taskId || envelope.assignmentId !== assignmentId || envelope.replyId !== replyId) return [];
+      return [{ id:record.id, recipientId:envelope.recipientId, state:record.state, receipt:record.transportReceipt }];
+    });
+  }
   /** Join committed Task results to their own workbench publication or prepared external notification. */
   submittedDeliveries(id: string) {
     const { operations, tasks, metadata } = this.options;
@@ -158,6 +175,15 @@ export class CommunicationFlow {
           deliveryState: operation.receipt === 'superseded_reply' ? 'superseded' : operation.state,
         },
       ];
+    });
+  }
+
+  publishedOwnerArtifacts(taskId: string) {
+    return this.submittedDeliveries(taskId).flatMap(reply => {
+      if (!reply.replyId || !reply.ownerVisible || reply.deliveryState === 'superseded') return [];
+      const { replyId, assignmentId } = reply;
+      return reply.artifacts.filter(file => file.taskId === taskId && file.assignmentId === assignmentId)
+        .map(file => ({ taskId, assignmentId, replyId, artifactId: file.id, name: file.name, contentHash: file.contentHash }));
     });
   }
 
@@ -547,6 +573,23 @@ export class CommunicationFlow {
     if (info.sourceRef.kind === 'message' && isPrivateOwnerMessage(info, this.options.identity)) return;
     const { recipientPeerId, ...reply } = this.conversationReply(info);
     this.options.communication.send({ messageId: 'conversation-reply:' + info.id, peerId: recipientPeerId, ...reply });
+  }
+  /** 只有原账号和原私聊内已获平台回执的回复可以作为主人反馈的引用。 */
+  quotedOwnerReply(info: Information): { original?: Information } | undefined {
+    const o = this.options;
+    if (info.sourceRef.kind !== 'authenticated-communication' || !isPrivateOwnerMessage(info, o.identity)) return;
+    const owner = o.platformOwnerSource?.(info.sourceId, info.location.id);
+    if (!owner?.current || owner.peerId !== info.sourceRef.actorId) return;
+    if (!info.replyTo) return owner.unresolvedQuote ? {} : undefined;
+    const incoming = this.authenticatedOriginal(info, o.identity.ownerId);
+    if (incoming?.replyTo !== info.replyTo || !info.replyTo.startsWith('conversation-reply:')) return {};
+    const quoted = o.communication.getOutgoingMessage(info.replyTo);
+    const original = o.information.find(info.replyTo.slice('conversation-reply:'.length));
+    if (!quoted || !original || quoted.recipientPeerId !== info.actorId || quoted.senderPeerId !== o.identity.agentId ||
+        quoted.threadId !== incoming.threadId || quoted.location.kind !== 'direct' || quoted.location.id !== info.location.id ||
+        quoted.replyTo !== original.sourceId || original.status !== 'answered' || !this.isCurrentOwnerSource(original) ||
+        original.sourceRef.actorId !== info.sourceRef.actorId) return {};
+    return { original };
   }
   async process(message: CommunicationMessage): Promise<void> {
     const o = this.options;
@@ -1749,6 +1792,7 @@ export class CommunicationFlow {
             stage: record.transportReceipt ? 'transport_accepted' : 'received',
             evidenceRef: record.id,
           });
+          if (plan.assignmentId) o.onReplyEvidence?.(plan.taskId,record.id);
           if (
             (record.message.collaboration?.type === 'result' || record.transportReceipt?.attachments?.length) &&
             plan.sourceRefs.some((ref) => ref.kind === 'artifact')
@@ -1907,6 +1951,7 @@ export class CommunicationFlow {
           threadId: sourceInfo?.threadId ?? task.threadId,
           at: new Date().toISOString(),
         } as Entity);
+        if (assignmentId && replyId && !businessQuestionId) o.onReplyEvidence?.(taskId,id);
         if (result?.artifacts.length && assignmentId && !businessQuestionId)
           o.tasks.artifactDeliveryConfirmed(taskId);
       });

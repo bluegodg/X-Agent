@@ -1,6 +1,6 @@
 import type { Principal } from '../kernel/shared/ports.js';
 import type { InputDeliveryIntent } from '../kernel/shared/input-delivery.js';
-import type { ResultDelivery } from '../kernel/tasks/types.js';
+import type { AcceptanceCriterion, ResultDelivery } from '../kernel/tasks/types.js';
 import type { NativeWorkerHarness } from '../kernel/shared/worker-preset.js';
 import type { WorkerPresetInput } from './worker-catalog.js';
 import type { WorkerDispatchPreferences } from './worker-dispatch-preferences.js';
@@ -25,6 +25,7 @@ export interface RuntimeApi {
   feedback(): unknown;
   acknowledgeFeedback(id: string): unknown;
   coordinator(): unknown;
+  readonly agenda: Pick<import('./flows/work-agenda.js').WorkAgendaFlow, 'view' | 'facts' | 'putGoal' | 'inbox' | 'markRead' | 'configure' | 'respond'>;
   review(taskId?: string): unknown;
   readonly owner: Principal;
   health(): unknown;
@@ -65,12 +66,7 @@ export interface RuntimeApi {
     id: string,
     input: {
       goal?: string;
-      criteria?: {
-        id: string;
-        description: string;
-        kind: 'content' | 'artifact' | 'evidence';
-        required: boolean;
-      }[];
+      criteria?: AcceptanceCriterion[];
       response?: string;
     },
   ): unknown;
@@ -81,12 +77,7 @@ export interface RuntimeApi {
     sourceId: string;
     threadId?: string;
     resultDelivery?: ResultDelivery;
-    criteria?: {
-      id: string;
-      description: string;
-      kind: 'content' | 'artifact' | 'evidence';
-      required: boolean;
-    }[];
+    criteria?: AcceptanceCriterion[];
     harness?: NativeWorkerHarness | 'external';
     presetId?: string;
     agentProfileId?: string;

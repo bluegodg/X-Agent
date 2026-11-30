@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { defaultHttpInstance, type EventDispatcher, WSClient } from '@larksuiteoapi/node-sdk';
 import { expect, it, vi } from 'vitest';
 import type { WorkerGateway, WorkerObservation } from '../../src/kernel/execution/contracts.js';
+import { routingConversation } from '../../src/kernel/decision/index.js';
 import { createRuntime } from '../../src/runtime/composition.js';
 import { runtimeConfig } from '../../src/runtime/config.js';
 
@@ -70,6 +71,15 @@ it('到期的工作指令可派工，成果在原飞书私聊新发一次，解�
       .filter(request => (request.data as { content?: string } | undefined)?.content === JSON.stringify({text:output}));
     expect(sends).toHaveLength(1);
     expect(sends[0]).toMatchObject({url:'https://open.feishu.cn/open-apis/im/v1/messages', data:{receive_id:chat}});
+    await dispatcher.invoke({schema:'2.0',header:{event_type:'im.message.receive_v1',app_id:account.accountId,event_id:'event_revision'},
+      event:{sender:{sender_id:{open_id:account.contactId},sender_type:'user'},message:{
+        message_type:'text',chat_type:'p2p',chat_id:chat,message_id:'om_revision',parent_id:'om_delivery',
+        content:JSON.stringify({text:'修改刚才的汇总'}),create_time:String(Date.parse(binding.boundAt)+2000),
+      }}},{needCheck:false});
+    await runtime.services.communication.processInbox();
+    const quotedTask = runtime.services.information.list().find(info => info.text === '修改刚才的汇总')!;
+    expect(quotedTask.taskRef).toBe(runtime.services.tasks.list()[0]!.id);
+    expect(routingConversation(quotedTask, config)).toBeUndefined();
     runtime.api.imOwnerAccounts.unbindOwnerAccount(account);
     runtime.api.imOwnerAccounts.bindOwnerAccount(account);
     expect(runtime.flows.communication.submitCalendarOccurrence(watch, '2027-01-18T01:00:00.000Z')).toBe('revoked');

@@ -92,6 +92,8 @@ export class InformationService {
           prior.calendarOrigin?.informationId !== input.calendarOrigin?.informationId ||
           prior.calendarOrigin?.occurrenceAt !== input.calendarOrigin?.occurrenceAt ||
           prior.calendarOrigin?.timeZone !== input.calendarOrigin?.timeZone ||
+          prior.watchOrigin?.watchId !== input.watchOrigin?.watchId ||
+          prior.watchOrigin?.generation !== input.watchOrigin?.generation ||
           prior.taskRef !== input.taskRef ||
           prior.replyTo !== input.replyTo ||
           prior.followup !== (input.followup ?? false) ||
@@ -132,6 +134,7 @@ export class InformationService {
         };
       this.options.threads.save(thread);
       const information: Information = {
+        ...(input.watchOrigin && { watchOrigin:input.watchOrigin }),
         id: this.options.ids.next(),
         actorId: input.principal.id,
         principal: input.principal,
@@ -571,7 +574,7 @@ export class InformationService {
       return derived;
     });
   }
-  recordConversationReply(informationId: string, reason: string, text: string): Information {
+  recordConversationReply(informationId: string, reason: string, text: string, agendaGoalId?: string): Information {
     const info = this.get(informationId);
     const owner = info.principal.kind === 'owner' && info.actorId === this.options.ownerId && info.location.kind === 'direct';
     const contact = info.principal.kind === 'human' && info.actorId !== this.options.ownerId &&
@@ -584,25 +587,27 @@ export class InformationService {
       throw new Error('A conversation reply requires a pending message from its verified human author and a reply body');
     const updated: Information = {
       ...info, status: owner ? 'answered' : 'reply_queued', replyText: text, decisionReason: reason, answeredAt: this.options.clock.now(),
+      ...(owner && agendaGoalId && { replyAgendaGoalId: agendaGoalId }),
     };
     this.options.information.save(updated);
     return updated;
   }
   recordDisposition(
     informationId: string,
-    action: 'ignore' | 'defer' | 'clarify' | 'resource',
+    action: 'ignore' | 'stale_observation' | 'defer' | 'clarify' | 'resource',
     reason: string,
   ): Information {
     const info = this.get(informationId);
     const updated = {
       ...info,
       status:
-        action === 'resource' ? ('resource' as const) : action === 'ignore'
+        action === 'resource' ? ('resource' as const) : action === 'ignore' || action === 'stale_observation'
           ? ('ignored' as const)
           : action === 'defer'
             ? ('deferred' as const)
             : ('clarify' as const),
       decisionReason: reason,
+      ...(action === 'stale_observation' && { observationInvalidated: true as const }),
     };
     this.options.information.save(updated);
     return updated;

@@ -5,9 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { OwnerLogin } from './owner-access.js';
 import { workerSessionSnapshot } from './contracts/worker-session-status.js';
 import { registerOwnerAccess } from './owner-http.js';
+import { agendaGoalSchema, agendaFeedbackSchema } from './contracts/work-agenda.js';
+import { taskCriteria } from './contracts/task-criteria.js';
 import { z } from 'zod';
 import { modelSettingsUpdate, workerModelTarget } from './model-settings.js';
 import { DecisionConflictError } from '../kernel/tasks/index.js';
+import { AgendaConflictError } from '../kernel/coordinator/agenda.js';
 import { MAX_ARTIFACT_BYTES, MAX_REPORT_ARTIFACTS } from '../kernel/execution/contracts.js';
 import type { RuntimeApi } from './api-contract.js';
 import { readWorkbenchAsset, workbenchBrandImages, workbenchHtml } from './workbench/assets.js';
@@ -562,7 +565,8 @@ export function createRuntimeHttp(api: RuntimeApi, token: string, login = new Ow
       throw failure('Node authentication required', 401);
   };
   server.setErrorHandler((error, _request, reply) => {
-    if (error instanceof DecisionConflictError) return reply.code(409).send({ error: error.message });
+    if (error instanceof DecisionConflictError || error instanceof AgendaConflictError)
+      return reply.code(409).send({ error: error.message });
     if (error instanceof z.ZodError)
       return reply
         .code(400)
@@ -672,6 +676,24 @@ export function createRuntimeHttp(api: RuntimeApi, token: string, login = new Ow
     api.acknowledgeFeedback(params.parse(request.params).id),
   );
   server.get('/v1/coordinator', { preHandler: owner }, async () => api.coordinator());
+  server.get('/v1/agenda', { preHandler: owner }, async request => {
+    const query = z.object({ offset:z.coerce.number().int().nonnegative().default(0), limit:z.coerce.number().int().min(1).max(100).default(30) }).parse(request.query);
+    return api.agenda.view(query.offset,query.limit);
+  });
+  server.get('/v1/agenda/tasks/:id', { preHandler:owner }, async request => api.agenda.facts(params.parse(request.params).id));
+  server.post('/v1/agenda/notices/:id/read', { preHandler:owner }, async request => api.agenda.markRead(params.parse(request.params).id));
+  server.post('/v1/agenda/settings', { preHandler:owner }, async request => {
+    const settings = z.object({ enabled:z.boolean(), intervalMinutes:z.number().int().min(15).max(10080) }).strict().parse(request.body);
+    return api.agenda.configure(settings.enabled,settings.intervalMinutes);
+  });
+  server.post('/v1/agenda/goals/:id', { preHandler:owner }, async request => {
+    const { revision, ...input } = agendaGoalSchema.parse(request.body);
+    return api.agenda.putGoal(params.parse(request.params).id,input,revision);
+  });
+  server.post('/v1/agenda/goals/:id/feedback', { preHandler:owner }, async request => {
+    const {revision,...feedback} = agendaFeedbackSchema.parse(request.body);
+    return api.agenda.respond(params.parse(request.params).id,revision,feedback);
+  });
   server.get('/v1/owner/im-accounts', { preHandler: owner }, async () => api.imOwnerAccounts.ownerAccounts());
   server.post('/v1/owner/im-accounts', { preHandler: owner }, async (request) =>
     api.imOwnerAccounts.bindOwnerAccount(imOwnerAccount.parse(request.body)));
@@ -763,20 +785,7 @@ export function createRuntimeHttp(api: RuntimeApi, token: string, login = new Ow
         sourceId: id.optional(),
         threadId: id.optional(),
         resultDelivery: z.enum(['together', 'independent']).optional(),
-        criteria: z
-          .array(
-            z
-              .object({
-                id,
-                description: text,
-                kind: z.enum(['content', 'artifact', 'evidence']),
-                required: z.boolean(),
-              })
-              .strict(),
-          )
-          .min(1)
-          .max(50)
-          .optional(),
+        criteria: taskCriteria.optional(),
         harness: z.enum([...workerHarnesses, 'external']).optional(),
         complexity: z.enum(['ordinary', 'complex']).optional(),
         presetId: id.optional(),
@@ -903,20 +912,7 @@ export function createRuntimeHttp(api: RuntimeApi, token: string, login = new Ow
       z
         .object({
           goal: text.optional(),
-          criteria: z
-            .array(
-              z
-                .object({
-                  id,
-                  description: text,
-                  kind: z.enum(['content', 'artifact', 'evidence']),
-                  required: z.boolean(),
-                })
-                .strict(),
-            )
-            .min(1)
-            .max(50)
-            .optional(),
+          criteria: taskCriteria.optional(),
           response: text.optional(),
         })
         .strict()

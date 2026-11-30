@@ -23,6 +23,11 @@ export interface AcceptanceCriterion {
   description: string;
   kind: 'content' | 'artifact' | 'evidence';
   required: boolean;
+  /** Exact deliverable basename when a particular file was requested. */
+  artifactName?: string;
+}
+export function matchesArtifactName(actual: string, required?: string): boolean {
+  return required === undefined || actual.replaceAll('\\', '/').split('/').at(-1) === required;
 }
 /** When the requester wants the Task's finished replies to be released. */
 export type ResultDelivery = 'together' | 'independent';
