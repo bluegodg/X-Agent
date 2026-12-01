@@ -37,10 +37,21 @@ local-owner.key.*.tmp
 /docs/*
 !/docs/usage.md
 !/docs/work-agenda.md
+!/docs/runtime.md
 !/docs/workbench-reading-club.png
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/x-agent-cover.png
+!/docs/assets/x-agent-cover-mobile.png
+!/docs/assets/workbench-delivery.png
+!/docs/assets/workbench-delivery-mobile.png
+!/docs/assets/workbench-session.png
+!/docs/assets/workbench-session-mobile.png
+!/docs/assets/workbench-walkthrough.gif
 !/docs/examples/
 /docs/examples/*
 !/docs/examples/dsh-profiles.json
+!/docs/examples/reading-club.md
 # Local design review utilities only used with the private architecture baseline.
 /scripts/kernel-graph-map.ts
 /tests/kernel/graph-mapping.test.ts

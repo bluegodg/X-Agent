@@ -14,6 +14,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Task } from '../../kernel/tasks/types.js';
 import { TaskReplyMark, WorkbenchMark, type TaskReplyMotion } from './agent-logo.js';
+import { shortTime } from './models.js';
 import { completionVersion } from './task-read.js';
 
 export interface ChatArtifact {
@@ -72,6 +73,8 @@ export function Markdown({ text }: { text: string }) {
           img: ({ alt }) => alt ? <span>{alt}</span> : null,
           pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
           table: ({ children }) => <div className="chat-table" tabIndex={0}><table>{children}</table></div>,
+          th: ({ node: _node, children, ...cell }) => <th {...cell} data-short={typeof children === 'string' && children.length <= 8}>{children}</th>,
+          td: ({ node: _node, children, ...cell }) => <td {...cell} data-short={typeof children === 'string' && children.length <= 8}>{children}</td>,
         }}
       >{text}</ReactMarkdown>
     </div>
@@ -96,8 +99,8 @@ function fileMetadata(artifact: ChatArtifact) {
   return extension ? extension + ' · ' + size : size;
 }
 
-function TextArtifactPreview({ href }: { href: string }) {
-  const [content, setContent] = useState<string>();
+function TextArtifactPreview({ href, name }: { href: string; name: string }) {
+  const [content, setContent] = useState<{ text: string; markdown: boolean }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -106,24 +109,30 @@ function TextArtifactPreview({ href }: { href: string }) {
         const response = await fetch(href, {
           credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
         });
-        if (!response.ok || !previewTextTypes.has(fileMediaType(response.headers.get('content-type')))) {
+        const mediaType = fileMediaType(response.headers.get('content-type'));
+        if (!response.ok || !previewTextTypes.has(mediaType)) {
           throw new Error('Preview unavailable');
         }
         const bytes = await response.arrayBuffer();
         if (bytes.byteLength > previewTextBytes) throw new Error('Preview is too large');
-        if (!controller.signal.aborted) setContent(new TextDecoder().decode(bytes));
+        if (!controller.signal.aborted) setContent({
+          text: new TextDecoder().decode(bytes),
+          markdown: mediaType === 'text/markdown' || (mediaType === 'text/plain' && /\.(md|markdown)$/i.test(name)),
+        });
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [href]);
+  }, [href, name]);
 
   if (failed) return <p className="chat-artifact-preview-status" role="status">暂时无法预览，可下载查看。</p>;
   if (content === undefined) return <p className="chat-artifact-preview-status" role="status">正在读取文件…</p>;
-  if (!content) return <p className="chat-artifact-preview-status">空文件</p>;
-  return <pre tabIndex={0}>{content}</pre>;
+  if (!content.text) return <p className="chat-artifact-preview-status">空文件</p>;
+  return content.markdown
+    ? <article className="chat-artifact-document" aria-label={name} tabIndex={0}><Markdown text={content.text} /></article>
+    : <pre tabIndex={0}>{content.text}</pre>;
 }
 
 function ImageArtifactPreview({ href, name }: { href: string; name: string }) {
@@ -147,8 +156,8 @@ function ArtifactCard({ artifact }: { artifact: ChatArtifact }) {
   return (
     <li className="chat-artifact-card">
       <div className="chat-artifact-header">
-        <a className="chat-artifact" href={href} download={artifact.name} aria-label={'下载 ' + artifact.name}>
-          <span className="chat-artifact-icon"><FileIcon size={17} aria-hidden="true" /></span>
+        <a className="chat-artifact" href={href} download={artifact.name} aria-label={'下载 ' + artifact.name} title={'下载 ' + artifact.name}>
+          <span className="chat-artifact-icon"><FileIcon size={21} strokeWidth={1.55} aria-hidden="true" /></span>
           <span className="chat-artifact-caption">
             <strong>{artifact.name}</strong>
             {metadata && <small>{metadata}</small>}
@@ -163,7 +172,7 @@ function ArtifactCard({ artifact }: { artifact: ChatArtifact }) {
         </button>}
       </div>
       {canPreview && <div id={previewId} className="chat-artifact-preview" hidden={!open}>
-        {open && (isImage ? <ImageArtifactPreview key={href} href={href} name={artifact.name} /> : <TextArtifactPreview key={href} href={href} />)}
+        {open && (isImage ? <ImageArtifactPreview key={href} href={href} name={artifact.name} /> : <TextArtifactPreview key={href} href={href} name={artifact.name} />)}
       </div>}
     </li>
   );
@@ -171,8 +180,13 @@ function ArtifactCard({ artifact }: { artifact: ChatArtifact }) {
 
 function Message({ value, motion }: { value: ChatMessage; motion: TaskReplyMotion }) {
   const isUser = value.role === 'user';
+  const author = value.label ?? (isUser ? '你' : value.replyKind ? 'X-Agent' : undefined);
+  const timestamp = shortTime(value.createdAt);
   const content = <>
-    {value.label && <span className="chat-message-label">{value.label}</span>}
+    {(author || timestamp) && <div className="chat-byline">
+      {author && <span className="chat-message-label">{author}</span>}
+      {timestamp && <time dateTime={value.createdAt}>{timestamp}</time>}
+    </div>}
     {value.text && <div className="chat-bubble">
       {isUser ? <MessagePrimitive.Parts /> : <MessagePrimitive.Parts components={{ Text: Markdown }} />}
     </div>}
@@ -324,9 +338,10 @@ export function Chat({
             </ThreadPrimitive.ScrollToBottom>}
             {error && <p className="chat-error" role="alert">{error}</p>}
             <ComposerPrimitive.Root id="message-form" className="chat-composer">
-              <ComposerPrimitive.Input ref={composer} id="message-text" name="text" rows={1} aria-label="发送消息" placeholder="给 X-Agent 发消息" />
+              <ComposerPrimitive.Input ref={composer} id="message-text" name="text" rows={1} aria-label="发送消息"
+                placeholder={task ? '补充任务要求，或发送回复…' : '想交给 X-Agent 什么事？'} />
               <div className="chat-composer-actions">
-                <div className="chat-composer-controls">{composerControls}</div>
+                {composerControls && <div className="chat-composer-controls">{composerControls}</div>}
                 <ComposerPrimitive.Send className="chat-send" aria-label="发送" title="发送">
                   <ArrowUp size={18} aria-hidden="true" />
                 </ComposerPrimitive.Send>

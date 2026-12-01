@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, CircleAlert, Terminal } from 'lucide-react';
+import { ChevronRight, CircleAlert, Clock3, FilePenLine, FileText, Monitor, Search, ShieldCheck, Terminal, Wrench } from 'lucide-react';
 import type { WorkerActivity } from '../../kernel/execution/contracts.js';
 import type { TranscriptItem } from '../storage/worker-transcript.js';
 import { AgentLogo } from './agent-logo.js';
@@ -13,7 +13,7 @@ interface TranscriptAssignment {
   harness?: string;
   execution?: {
     state?: string;
-    placement?: { harness?: string };
+    placement?: { harness?: string; nodeId?: string };
     activity?: readonly WorkerActivity[];
   };
 }
@@ -198,13 +198,16 @@ function ToolCall({ call, settled, hidden, onInspect }: {
   const state = call.failed ? 'failed' : call.ended != null ? 'returned' : settled ? 'unconfirmed' : 'running';
   const label = { returned: '已返回', failed: '失败', unconfirmed: '未收到结果', running: '运行中' }[state];
   const preview = (call.failed && call.ended ? call.ended : call.started)?.split('\n', 1)[0];
+  const icons = { '读取文件': FileText, '编辑文件': FilePenLine, '搜索': Search, '运行命令': Terminal };
+  const action = toolAction(call.toolName);
+  const Icon = call.failed ? CircleAlert : action ? icons[action] : Wrench;
   return (
     <details className="worker-call" data-state={state} hidden={hidden} onToggle={event => {
       if (event.currentTarget.open) onInspect();
     }}>
       <summary>
         <ChevronRight size={14} aria-hidden="true" />
-        {call.failed ? <CircleAlert size={15} aria-hidden="true" /> : <Terminal size={15} aria-hidden="true" />}
+        <Icon size={15} aria-hidden="true" />
         <span className="worker-call-name">{call.toolName ?? '工具调用'}</span>
         {preview && <span className="worker-call-preview">{preview}</span>}
         <span className="worker-call-state">{label}</span>
@@ -241,21 +244,27 @@ function ToolCalls({ calls, settled, onInspect }: { calls: ToolRow[]; settled: b
 
 function AssignmentActivity({ group, onInspect }: { group: TranscriptGroup; onInspect: () => void }) {
   const { rows, startedAt, settled, permissions } = useMemo(() => describeActivity(group.activity), [group.activity]);
-  const state = settled ? stateNames[settled.text ?? ''] ?? '回合结束' : stateNames[group.assignment?.execution?.state ?? ''];
+  const stateKey = settled?.text ?? group.assignment?.execution?.state;
+  const state = settled ? stateNames[settled.text ?? ''] ?? '回合结束' : stateNames[stateKey ?? ''];
   const milliseconds = startedAt && settled ? Date.parse(settled.at) - Date.parse(startedAt) : undefined;
   const elapsed = milliseconds != null && milliseconds >= 0 ? Math.round(milliseconds / 1000) : undefined;
+  const nodeId = group.assignment?.execution?.placement?.nodeId;
+  const headingId = useId();
   return (
-    <section className="worker-assignment" aria-label="派工记录">
+    <section className="worker-assignment" aria-labelledby={headingId}>
       <header className="worker-assignment-header">
-        <AgentLogo harness={group.harness} />
-        <strong>
+        <div className="worker-agent-mark"><AgentLogo harness={group.harness} /></div>
+        <h3 id={headingId}>
           {harnessNames[group.harness ?? ''] ?? group.harness ?? 'Worker'}
-          {group.assignment && <> · <span className="worker-assignment-id">Assignment {group.assignment.epoch}</span></>}
-        </strong>
-        {state && <span>{state}</span>}
-        {elapsed != null && <span>用时 {elapsed} 秒</span>}
+          {group.assignment && <span className="worker-assignment-id"> · Assignment {group.assignment.epoch}</span>}
+        </h3>
+        <div className="worker-assignment-meta">
+          {nodeId && <span className="worker-assignment-node" title={`执行设备 ${nodeId}`}><Monitor size={13} aria-hidden="true" /><span>{nodeId}</span></span>}
+          {state && <span className="worker-assignment-state" data-state={settled ? settled.text || 'completed' : stateKey}>{state}</span>}
+          {elapsed != null && <span className="worker-assignment-elapsed"><Clock3 size={13} aria-hidden="true" />用时 {elapsed} 秒</span>}
+        </div>
       </header>
-      {permissions && <p className="worker-event">{[permissions.sandbox && `沙箱 ${permissions.sandbox}`, permissions.approvalPolicy && `审批 ${permissions.approvalPolicy}`, permissions.approvalsReviewer && `审批方 ${permissions.approvalsReviewer}`].filter(Boolean).join(' · ')}</p>}
+      {permissions && <p className="worker-event worker-permissions"><ShieldCheck size={13} aria-hidden="true" /><span>{[permissions.sandbox && `沙箱 ${permissions.sandbox}`, permissions.approvalPolicy && `审批 ${permissions.approvalPolicy}`, permissions.approvalsReviewer && `审批方 ${permissions.approvalsReviewer}`].filter(Boolean).join(' · ')}</span></p>}
       {group.historical && <p className="worker-event">历史摘要</p>}
       <div className="worker-activity">
         {rows.map(row => {
@@ -265,6 +274,7 @@ function AssignmentActivity({ group, onInspect }: { group: TranscriptGroup; onIn
           );
           if (row.kind === 'output') return (
             <div key={row.id} className="worker-output" data-phase={row.phase}>
+              {row.phase === 'final_answer' && row.completed && <div className="worker-output-meta">最终回复</div>}
               <Markdown text={row.text} />
             </div>
           );
@@ -335,6 +345,7 @@ export function WorkerTranscript({ taskId, detail }: WorkerTranscriptProps) {
     <div
       className="worker-transcript"
       id="worker-transcript"
+      role="region"
       aria-label="Worker 原生会话"
       ref={viewport}
       onScroll={event => {

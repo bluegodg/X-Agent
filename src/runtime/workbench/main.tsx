@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, CircleAlert, ClipboardList, FileText, History, Inbox, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRight, RotateCw, Search, Settings2, SquarePen, X } from 'lucide-react';
+import { Activity, Bell, ChevronDown, CircleAlert, ClipboardList, FileText, History, Inbox, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PanelRight, RotateCw, Search, Settings2, SquarePen, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Task } from '../../kernel/tasks/types.js';
@@ -306,12 +306,15 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const awaitingRouting = pending.some(message => message.threadId === threadId) || snapshot?.information.some(info =>
     info.status === 'received' && (info.threadId === threadId || info.originalThreadRef === threadId));
   const title = view.page === 'records' ? '运行记录' : view.page === 'settings' ? '设置' : (currentTask ? taskTitle(currentTask) : '新任务');
-  const currentNative = currentDetail?.assignments.at(-1);
   function taskRow(task: Task) {
     const needsReply = attention.taskIds.has(task.id);
     return <button type="button" key={task.id} data-task-id={task.id} className="task-row" aria-current={task.id === taskId ? 'page' : undefined}
       title={needsReply ? '需要回复' : taskStatus[task.status]} onClick={() => openView({ page: 'work', taskId: task.id })}>
-      <ClipboardList size={16} aria-hidden="true" /><span className="task-row-title">{taskTitle(task)}</span>
+      <ClipboardList size={16} aria-hidden="true" />
+      <span className="task-row-content">
+        <span className="task-row-title">{taskTitle(task)}</span>
+        <time dateTime={task.updatedAt}>{shortTime(task.updatedAt)}</time>
+      </span>
       {needsReply ? <ReplyBadge /> :
         task.status === 'running' ? <i className="task-running" role="img" aria-label="运行中" /> :
         task.status === 'completed' && snapshot ? <UnreadCompletion task={task} identity={snapshot.identity} /> :
@@ -327,7 +330,7 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
         <button className="icon-button desktop-toggle" aria-label="折叠侧栏" title="折叠侧栏" onClick={() => setSidebarCollapsed(true)}><PanelLeftClose size={17} /></button>
         <button className="icon-button mobile-toggle" aria-label="关闭导航" onClick={() => showSidebar(false)}><X size={19} /></button>
       </div>
-      <button id="new-task" className="new-task" onClick={newTask}><SquarePen size={17} />新任务</button>
+      <button id="new-task" className="new-task" aria-keyshortcuts="Control+K Meta+K" onClick={newTask}><SquarePen size={17} />新任务</button>
       <label className="task-search"><Search size={17} /><input id="task-search" aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="sidebar-history" id="tasks"><h2>最近工作</h2>{tasks.map(taskRow)}
         {looseThreads.map(([id, label]) => <button type="button" key={id} className="task-row"
@@ -345,8 +348,8 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <header className="topbar">
         <button className="icon-button mobile-toggle" aria-label="打开导航" onClick={() => showSidebar(true)}><Menu size={20} /></button>
         {sidebarCollapsed && <button className="icon-button desktop-toggle" aria-label="展开侧栏" onClick={() => setSidebarCollapsed(false)}><PanelLeftOpen size={20} /></button>}
-        <h1>{title}</h1>
-        {currentTask && <span className="task-status">{taskStatus[currentTask.status]}</span>}
+        <h1 title={title}>{title}</h1>
+        {currentTask && <span className="task-status" data-status={currentTask.status}>{taskStatus[currentTask.status]}</span>}
         <div className="topbar-actions">
           {currentTask && <button className="icon-button" aria-label="任务详情" title="任务详情" onClick={() => setDrawer(drawer === 'task' ? undefined : 'task')}><PanelRight size={19} /></button>}
           <button className="icon-button counter-icon" aria-label="运行提示" title="运行提示" onClick={() => setDrawer('feedback')}><Bell size={18}/>{unseen > 0 && <b>{unseen}</b>}</button>
@@ -364,15 +367,14 @@ function Workbench({ onSignOut }: { onSignOut: () => Promise<void> }) {
             {view.section === 'account' && <div className="settings-account-actions"><button id="logout" className="button" onClick={() => void onSignOut().catch(caught => setError(errorText(caught)))}>退出登录</button></div>}
           </div>
         </div> : view.page === 'records' ? <Records snapshot={snapshot} act={act} /> : <>
-          {!currentTask && needsModel && <div className="connection-notice" role="status">
+          {!currentTask && needsModel && <div className="connection-notice model-setup" role="status">
             先为中控连接一个模型，即可开始接单。<button className="button" onClick={() => openView({page:'settings',section:'models'})}>设置中控模型</button>
           </div>}
           {currentTask && <div className="view-toolbar">
             <div className="view-tabs" role="group" aria-label="任务视角切换">
-              <button id="task-normal-view" aria-pressed={!workerView} onClick={() => setWorkerView(false)}>Task 视角</button>
-              <button id="task-worker-view" aria-pressed={workerView} onClick={() => setWorkerView(true)}>中控视角</button>
+              <button id="task-normal-view" aria-pressed={!workerView} onClick={() => setWorkerView(false)}><ClipboardList size={15} aria-hidden="true"/>Task 视角</button>
+              <button id="task-worker-view" aria-pressed={workerView} onClick={() => setWorkerView(true)}><Activity size={15} aria-hidden="true"/>中控视角</button>
             </div>
-            {workerView && currentNative && <span className="muted">{harnessNames[currentNative.harness] ?? currentNative.harness}{currentNative.nodeId ? ' · ' + currentNative.nodeId : ''}</span>}
           </div>}
           <div className="chat-slot">
             <Chat

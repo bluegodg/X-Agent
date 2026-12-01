@@ -70,7 +70,7 @@ export function conversationMessages(
     });
   }
   if (task && !inputs.length && !messages.length) {
-    messages.push({ id: task.task.id + ':goal', role: 'user', text: task.task.goal, createdAt: task.task.createdAt });
+    messages.push({ id: task.task.id + ':goal', role: 'user', label: '任务目标', text: task.task.goal, createdAt: task.task.createdAt });
   }
   const replies = task ? task.workspaceReplies : snapshot.workspaceReplies.filter(reply => reply.threadId === threadId);
   for (const reply of replies ?? []) messages.push(workspaceReply(reply));

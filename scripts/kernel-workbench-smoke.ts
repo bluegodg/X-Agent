@@ -826,10 +826,11 @@ try {
   assert.equal(artifact.text, '# 财务摘要\n收入 47，成本 19，利润 28。');
   assert.match(artifact.disposition, /attachment/i);
   await click('.chat-artifact-toggle');
-  await has('inline preview of the delivered artifact', '.chat-artifact-preview pre', '利润 28');
+  await has('Markdown title in the delivered artifact preview', '.chat-artifact-document h1', '财务摘要');
+  await has('Markdown body in the delivered artifact preview', '.chat-artifact-document p', '利润 28');
   await screenshot('task-artifact-preview.png');
   await click('.chat-artifact-toggle');
-  assert(!(await visible('.chat-artifact-preview pre')));
+  assert(!(await visible('.chat-artifact-document')));
   checks.artifact = { authenticatedDownload: true, inlinePreview: true, body: artifact.text };
   await screenshot('task-desktop.png');
   checks.desktopWidths = await assertNoOverflow('desktop');

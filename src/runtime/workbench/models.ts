@@ -147,15 +147,12 @@ export function taskTitle(task: Task): string {
   return task.title?.trim() || task.goal.split('\n')[0].trim() || '未命名任务';
 }
 
+const workbenchTime = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
 export function shortTime(value?: string): string {
   if (!value) return '';
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleString('zh-CN', {
-        month: 'numeric',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+  return Number.isNaN(date.getTime()) ? '' : workbenchTime.format(date);
 }
